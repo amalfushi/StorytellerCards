@@ -154,8 +154,8 @@ describe('draftSession', () => {
 
   it.each([
     { candidates: 4, visible: 3, hasMulligan: true },
-    { candidates: 3, visible: 2, hasMulligan: true },
-    { candidates: 2, visible: 1, hasMulligan: true },
+    { candidates: 3, visible: 3, hasMulligan: false },
+    { candidates: 2, visible: 2, hasMulligan: false },
     { candidates: 1, visible: 1, hasMulligan: false },
   ])(
     'uses $visible choices when $candidates legal candidates remain',
@@ -203,6 +203,69 @@ describe('draftSession', () => {
       ),
     ).toBe(true);
   });
+
+  it.each([
+    { type: CharacterType.Demon, committed: ['t0', 't1', 't2', 'm0'], playerCount: 5 },
+    {
+      type: CharacterType.Minion,
+      committed: ['t0', 't1', 't2', 't3', 't4', 't5', 't6', 'o0', 'm0', 'd0'],
+      playerCount: 11,
+    },
+  ])(
+    'offers all three remaining $type characters in a secret two-type draft',
+    ({ type, committed, playerCount }) => {
+      const narrowConfig = {
+        ...config,
+        playerCount,
+        presentationMode: DraftPresentationMode.SecretTwoTypes,
+        plannedCharacterTypes: [type],
+        scriptCharacters: config.scriptCharacters.filter(
+          (character) =>
+            character.type !== type ||
+            [0, 1, 2, ...(type === CharacterType.Minion ? [3] : [])].some((index) =>
+              character.id.endsWith(String(index)),
+            ),
+        ),
+      };
+      const result = generateDraftOffer(narrowConfig, committed, () => 0.5);
+      expect(result.offer?.offeredCharacterIds).toHaveLength(3);
+      expect(new Set(result.offer?.offeredCharacterIds).size).toBe(3);
+      expect(result.offer?.mulliganCharacterId).toBeNull();
+    },
+  );
+
+  it.each([
+    DraftPresentationMode.Open,
+    DraftPresentationMode.SecretSingleType,
+    DraftPresentationMode.SecretTwoTypes,
+  ])(
+    'nudges type odds with multipliers in %s without introducing illegal options',
+    (presentationMode) => {
+      const typeById = new Map(config.scriptCharacters.map(({ id, type }) => [id, type]));
+      const firstTownsfolkCounts = [0.5, 3].map((Townsfolk) => {
+        let count = 0;
+        for (let seed = 1; seed <= 300; seed += 1) {
+          let state = seed;
+          const random = () => {
+            state = (Math.imul(1664525, state) + 1013904223) >>> 0;
+            return state / 0x1_0000_0000;
+          };
+          const result = generateDraftOffer(
+            { ...config, presentationMode, typeMultipliers: { Townsfolk } },
+            [],
+            random,
+          );
+          if (typeById.get(result.offer!.offeredCharacterIds[0]) === CharacterType.Townsfolk)
+            count += 1;
+          for (const id of result.offer!.offeredCharacterIds) {
+            expect(result.legalCandidateIds).toContain(id);
+          }
+        }
+        return count;
+      });
+      expect(firstTownsfolkCounts[1]).toBeGreaterThan(firstTownsfolkCounts[0] * 1.5);
+    },
+  );
 
   it('commits a normal choice and generates the next offer', () => {
     const state = createDraftSession(config, () => 0);

@@ -27,9 +27,11 @@ import { CharacterIconImage } from '@/components/common/CharacterIconImage.tsx';
 import { getCharacterTypeColor } from '@/components/common/characterTypeColor.ts';
 import {
   DraftPresentationMode,
+  getDefaultDraftTypeMultipliers,
   toDraftCharacters,
   type DraftPick,
   type DraftSessionConfig,
+  type DraftTypeMultipliers,
 } from '@/utils/drafting/draftSession.ts';
 import { DraftSetupMode, isProductionDraftSetupMode } from '@/utils/drafting/draftRules.ts';
 import {
@@ -121,6 +123,9 @@ export function CharacterDraftDialog({
   const [selectionConfirmation, setSelectionConfirmation] =
     useState<DraftSelectionConfirmation | null>(null);
   const [draftError, setDraftError] = useState<string>();
+  const [rollMultipliersByPlayer, setRollMultipliersByPlayer] = useState<
+    Record<PlayerId, DraftTypeMultipliers>
+  >({});
   const draftStateRef = useRef(draftState);
   const upgradedLegacyDraftRef = useRef<CharacterDraftState | undefined>(undefined);
   const isResolvingRef = useRef(false);
@@ -189,6 +194,9 @@ export function CharacterDraftDialog({
   const currentPlayerName = currentEntry
     ? (playerNames[currentEntry.playerId] ?? 'Unknown player')
     : '';
+  const rollMultipliers =
+    (currentEntry && rollMultipliersByPlayer[currentEntry.playerId]) ??
+    getDefaultDraftTypeMultipliers(config.setupMode);
   const hiddenIdentityOptions = currentEntry
     ? Object.entries(currentEntry.offer.actualCharacterIdsByOfferedId ?? {}).reduce<
         Array<{
@@ -311,7 +319,18 @@ export function CharacterDraftDialog({
     : null;
 
   const handleStart = () => {
+    setRollMultipliersByPlayer({});
     onDraftChange(createGameCharacterDraft(playerIds, config));
+  };
+
+  const handleRollMultiplier = (type: keyof DraftTypeMultipliers, value: number) => {
+    if (!draftState || !currentEntry) return;
+    const typeMultipliers = { ...rollMultipliers, [type]: value };
+    setRollMultipliersByPlayer((previous) => ({
+      ...previous,
+      [currentEntry.playerId]: typeMultipliers,
+    }));
+    onDraftChange(regenerateGameCharacterDraftOffer(draftState, { ...config, typeMultipliers }));
   };
 
   const handleSelectPlayer = (playerId: PlayerId) => {
@@ -373,6 +392,7 @@ export function CharacterDraftDialog({
         resolution,
       );
       onDraftChange(resolvedDraft);
+      setRollMultipliersByPlayer({});
       setDraftError(undefined);
       setSelectionConfirmation({
         playerId: privateHandoff.playerId,
@@ -485,6 +505,12 @@ export function CharacterDraftDialog({
               offer={privateHandoffEntry.offer}
               onChoose={(characterId) => handleResolve(characterId, 'choice')}
               onMulligan={(characterId) => handleResolve(characterId, 'mulligan')}
+              onRoll={() => {
+                setRollMultipliersByPlayer((previous) => ({
+                  ...previous,
+                  [privateHandoffEntry.playerId]: getDefaultDraftTypeMultipliers(config.setupMode),
+                }));
+              }}
             />
           </Box>
         </DialogContent>
@@ -713,6 +739,46 @@ export function CharacterDraftDialog({
               </Alert>
             )}
             {currentEntry && draftState.status === 'drafting' && (
+              <Box>
+                <Typography variant="subtitle2" fontWeight={800} gutterBottom>
+                  Roll multipliers
+                </Typography>
+                <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
+                  Nudge character-type odds for this roll, without changing legal setups or hidden
+                  character reservations. Changes regenerate this offer. Resets after rolling.
+                </Typography>
+                {draftState.setupMode === 'legion' && (
+                  <Typography variant="body2" sx={{ mb: 1 }}>
+                    Legion good drafts favor Townsfolk: first good player all Townsfolk, then a 15%
+                    and 33% chance of one Outsider option. Multipliers adjust that chance; never
+                    more than one Outsider option.
+                  </Typography>
+                )}
+                <Stack direction="row" useFlexGap flexWrap="wrap" gap={1}>
+                  {(['Townsfolk', 'Outsider', 'Minion', 'Demon'] as const).map((type) => (
+                    <FormControl key={type} sx={{ flex: '1 1 130px' }}>
+                      <InputLabel id={`draft-multiplier-${type}-label`}>
+                        {type} multiplier
+                      </InputLabel>
+                      <Select
+                        labelId={`draft-multiplier-${type}-label`}
+                        label={`${type} multiplier`}
+                        value={rollMultipliers[type] ?? 1}
+                        disabled={hasPendingSetupChoice}
+                        onChange={(event) => handleRollMultiplier(type, Number(event.target.value))}
+                      >
+                        {[0.5, 1, 2, 3].map((value) => (
+                          <MenuItem key={value} value={value}>
+                            {value}x
+                          </MenuItem>
+                        ))}
+                      </Select>
+                    </FormControl>
+                  ))}
+                </Stack>
+              </Box>
+            )}
+            {currentEntry && draftState.status === 'drafting' && (
               <Alert
                 severity={hiddenIdentityOptions.length > 0 ? 'error' : 'info'}
                 icon={
@@ -791,7 +857,12 @@ export function CharacterDraftDialog({
                               {apparentCharacters
                                 .map(({ id, character }) => character?.name ?? id)
                                 .join(', ')}
-                              . Any selection secretly assigns{' '}
+                              .{' '}
+                              {apparentCharacters.length ===
+                              currentEntry.offer.offeredCharacterIds.length +
+                                (currentEntry.offer.mulliganCharacterId ? 1 : 0)
+                                ? 'Any selection secretly assigns '
+                                : 'Choosing one of these fake characters secretly assigns '}
                               {actualCharacter?.name ?? actualCharacterId}.
                             </Typography>
                           </Box>
@@ -830,12 +901,21 @@ export function CharacterDraftDialog({
           <>
             <Button
               startIcon={<RefreshIcon />}
-              onClick={() => onDraftChange(regenerateGameCharacterDraftOffer(draftState, config))}
+              disabled={hasPendingSetupChoice}
+              onClick={() =>
+                onDraftChange(
+                  regenerateGameCharacterDraftOffer(draftState, {
+                    ...config,
+                    typeMultipliers: rollMultipliersByPlayer[currentEntry.playerId],
+                  }),
+                )
+              }
             >
               Regenerate offer
             </Button>
             <Button
               variant="contained"
+              disabled={hasPendingSetupChoice}
               onClick={() => {
                 if (document.activeElement instanceof HTMLElement) {
                   document.activeElement.blur();

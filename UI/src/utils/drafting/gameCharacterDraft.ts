@@ -144,7 +144,8 @@ export function maskDraftOfferIdentities(
   const forcedHiddenCharacterId = offer.offeredCharacterIds.find(
     (characterId) => falseIdentityTypes(characterId) !== null,
   );
-  if (forcedHiddenCharacterId) {
+  // Legion's optional Outsider is one choice, not a reserved all-fake turn.
+  if (forcedHiddenCharacterId && config.legionGoodOutsiderChance === undefined) {
     return {
       offeredCharacterIds: offer.offeredCharacterIds.map(() =>
         toVisibleId(forcedHiddenCharacterId),
@@ -379,6 +380,7 @@ function withHiddenCharacterRolls(
   config: DraftSessionConfig,
   random: DraftRandomSource,
 ): CharacterDraftState {
+  if (state.setupMode === DraftSetupMode.Legion) return state;
   return withOutsiderCharacterRolls(withMarionetteRoll(state, config, random), config, random);
 }
 
@@ -639,6 +641,8 @@ export function updateGameCharacterDraftSetup(
       {
         ...state,
         ...updates,
+        entries: state.entries.filter((entry) => entry.actualCharacterId !== undefined),
+        activePlayerId: undefined,
         revision: state.revision + 1,
       },
       nextConfig,
@@ -834,6 +838,7 @@ function configForDraftPlayer(
   config: DraftSessionConfig,
   playerId: PlayerId,
   earlyDemonCharacterId?: string,
+  rerollCharacterTypes = false,
 ): DraftSessionConfig {
   const controlledMarionetteRoll = state.marionetteRoll;
   const receivesMarionette =
@@ -847,6 +852,11 @@ function configForDraftPlayer(
   const receivesForcedLegion =
     state.setupMode === DraftSetupMode.Legion &&
     state.plannedCharacterTypes?.[playerId]?.[0] === CharacterType.Demon;
+  const isLegionGoodPlayer = state.setupMode === DraftSetupMode.Legion && !receivesForcedLegion;
+  const completedGoodCount = state.entries.filter((entry) => {
+    const type = config.scriptCharacters.find(({ id }) => id === entry.actualCharacterId)?.type;
+    return type === CharacterType.Townsfolk || type === CharacterType.Outsider;
+  }).length;
   const forcedCharacterId = receivesForcedLegion
     ? 'legion'
     : receivesMarionette
@@ -877,6 +887,7 @@ function configForDraftPlayer(
   ].filter((characterId): characterId is string => characterId !== undefined);
   const legionTransitionWindow = getLegionGoodCount(config.playerCount);
   const isEarlyLegionDecisionWindow =
+    forcedCharacterId === undefined &&
     state.setupMode === DraftSetupMode.Standard &&
     state.entries.filter((entry) => entry.actualCharacterId).length <= legionTransitionWindow &&
     !hasRolledNonLegionEvil(state, config) &&
@@ -937,24 +948,52 @@ function configForDraftPlayer(
           .map((character) => character.id)
       : [];
 
+  // Weight the remaining type distribution, not just the number of types on the script.
+  const typeMultipliers =
+    config.typeMultipliers &&
+    state.presentationMode !== DraftPresentationMode.Open &&
+    state.setupMode !== DraftSetupMode.Legion
+      ? Object.fromEntries(
+          DRAFTABLE_TYPES.map((type) => {
+            const remainingCount = state.playerOrder.filter(
+              (id) => !resolvedPlayerIds.has(id) && state.plannedCharacterTypes?.[id]?.[0] === type,
+            ).length;
+            return [type, (config.typeMultipliers?.[type] ?? 1) * Math.max(1, remainingCount)];
+          }),
+        )
+      : config.typeMultipliers;
+
   return {
     ...config,
+    typeMultipliers,
     setupMode: state.setupMode,
-    preferredCharacterId: offeredEarlyDemonId,
+    legionGoodOutsiderChance: isLegionGoodPlayer
+      ? completedGoodCount === 0
+        ? 0
+        : completedGoodCount === 1
+          ? 0.15
+          : 1 / 3
+      : undefined,
+    preferredCharacterId: config.typeMultipliers ? undefined : offeredEarlyDemonId,
     randomizePreferredCharacterPosition: offeredEarlyDemonId !== undefined || undefined,
     additionalLegalCandidateIds: canOfferLegionTransition ? ['legion'] : undefined,
-    plannedCharacterTypes: offeredEarlyDemonId
-      ? legionTransitionTypes
-      : protectsPotentialLegionGoodPlayer
-        ? DRAFTABLE_TYPES.filter(
-            (type) =>
-              (type === CharacterType.Townsfolk || type === CharacterType.Outsider) &&
-              config.scriptCharacters.some((character) => character.type === type),
-          )
-        : state.presentationMode === DraftPresentationMode.Open &&
-            state.setupMode !== DraftSetupMode.Legion
-          ? undefined
-          : state.plannedCharacterTypes?.[playerId],
+    plannedCharacterTypes:
+      (config.typeMultipliers || rerollCharacterTypes) &&
+      !forcedCharacterId &&
+      state.setupMode !== DraftSetupMode.Legion
+        ? undefined
+        : offeredEarlyDemonId
+          ? legionTransitionTypes
+          : protectsPotentialLegionGoodPlayer
+            ? DRAFTABLE_TYPES.filter(
+                (type) =>
+                  (type === CharacterType.Townsfolk || type === CharacterType.Outsider) &&
+                  config.scriptCharacters.some((character) => character.type === type),
+              )
+            : state.presentationMode === DraftPresentationMode.Open &&
+                state.setupMode !== DraftSetupMode.Legion
+              ? undefined
+              : state.plannedCharacterTypes?.[playerId],
     forcedCharacterId,
     repeatForcedCharacterAcrossOffer: receivesForcedLegion || undefined,
     excludedCharacterIds:
@@ -982,6 +1021,19 @@ export function selectGameCharacterDraftPlayer(
   const stateWithPlans =
     ensuredState === state ? state : withHiddenCharacterRolls(ensuredState, config, random);
   if (stateWithPlans.status === 'blocked') return stateWithPlans;
+  const cachedEntry = stateWithPlans.entries.find((entry) => entry.playerId === playerId);
+  const cachedLegionIsStale =
+    cachedEntry &&
+    stateWithPlans.setupMode === DraftSetupMode.Standard &&
+    hasRolledNonLegionEvil(stateWithPlans, config) &&
+    [...cachedEntry.offer.offeredCharacterIds, cachedEntry.offer.mulliganCharacterId].includes(
+      'legion',
+    );
+  if (cachedEntry && !cachedLegionIsStale) {
+    return stateWithPlans.activePlayerId === playerId
+      ? stateWithPlans
+      : { ...stateWithPlans, activePlayerId: playerId, revision: state.revision + 1 };
+  }
   const earlyDemonCharacterId =
     stateWithPlans.setupMode === DraftSetupMode.Standard &&
     stateWithPlans.entries.filter((entry) => entry.actualCharacterId).length <=
@@ -1028,10 +1080,7 @@ export function selectGameCharacterDraftPlayer(
       ...stateWithPlans,
       activePlayerId: playerId,
       entries: [
-        ...stateWithPlans.entries.filter(
-          (candidate) =>
-            candidate.selectedCharacterId !== undefined && candidate.resolution !== undefined,
-        ),
+        ...stateWithPlans.entries.filter((candidate) => candidate.playerId !== playerId),
         entry,
       ],
       legionEliminated:
@@ -1099,7 +1148,7 @@ export function resolveGameCharacterDraft(
   const resolvedState = withResolvedTurn(
     {
       ...state,
-      entries,
+      entries: entries.filter((entry) => entry.actualCharacterId !== undefined),
       setupMode,
       marionetteRoll: setupMode === DraftSetupMode.Legion ? undefined : state.marionetteRoll,
       outsiderHiddenRoll:
@@ -1140,6 +1189,7 @@ export function regenerateGameCharacterDraftOffer(
     config,
     activePlayerId,
     earlyDemonCharacterId,
+    true,
   );
   const nextSession = regenerateDraftOffer(toSessionState(stateForOffer), playerConfig, random);
   const currentOffer = nextSession.currentOffer;

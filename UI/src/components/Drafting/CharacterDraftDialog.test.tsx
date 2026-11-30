@@ -1,6 +1,11 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import { Alignment, CharacterType, type CharacterDef } from '@/types/index.ts';
+import {
+  Alignment,
+  CharacterType,
+  type CharacterDef,
+  type CharacterDraftState,
+} from '@/types/index.ts';
 import { CharacterDraftDialog } from '@/components/Drafting/CharacterDraftDialog.tsx';
 import { toDraftCharacters } from '@/utils/drafting/draftSession.ts';
 import {
@@ -10,16 +15,20 @@ import {
 } from '@/utils/drafting/gameCharacterDraft.ts';
 
 let privateDraftChoose: ((characterId: string) => void) | undefined;
+let privateDraftRoll: (() => void) | undefined;
 
 vi.mock('@/components/Drafting/CharacterDraftRoller.tsx', () => ({
   CharacterDraftRoller: ({
     playerName,
     onChoose,
+    onRoll,
   }: {
     playerName: string;
     onChoose: (characterId: string) => void;
+    onRoll?: () => void;
   }) => {
     privateDraftChoose = onChoose;
+    privateDraftRoll = onRoll;
     return <div data-testid="private-draft">{playerName}</div>;
   },
 }));
@@ -89,6 +98,71 @@ function seededRandom(seed: number): () => number {
 }
 
 describe('CharacterDraftDialog', () => {
+  it('keeps player previews stable and applies private per-roll multipliers that reset after rolling', () => {
+    const characters = scriptCharacters.filter(
+      ({ id }) => id !== 'godfather' && id !== 'villageidiot',
+    );
+    const playerIds = ['p1', 'p2', 'p3', 'p4', 'p5'];
+    const config = {
+      playerCount: 5,
+      setupMode: 'standard' as const,
+      presentationMode: 'secret-two-types' as const,
+      scriptCharacters: toDraftCharacters(characters),
+    };
+    let state = selectGameCharacterDraftPlayer(
+      createGameCharacterDraft(playerIds, config, () => 0.5),
+      config,
+      'p1',
+      () => 0.5,
+    );
+    const onDraftChange = vi.fn((next: CharacterDraftState) => {
+      state = next;
+    });
+    const dialog = () => (
+      <CharacterDraftDialog
+        open
+        playerIds={playerIds}
+        playerNames={{ p1: 'Alice', p2: 'Bob' }}
+        scriptCharacters={characters}
+        draftState={state}
+        onClose={vi.fn()}
+        onDraftChange={onDraftChange}
+        onDraftComplete={vi.fn()}
+      />
+    );
+    const { rerender } = render(dialog());
+
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Townsfolk multiplier' }));
+    fireEvent.click(within(screen.getByRole('listbox')).getByRole('option', { name: '3x' }));
+    expect(onDraftChange).toHaveBeenCalledOnce();
+    rerender(dialog());
+    expect(screen.getByRole('combobox', { name: 'Townsfolk multiplier' })).toHaveTextContent('3x');
+    const offer = state.entries.find(({ playerId }) => playerId === 'p1')!.offer;
+
+    fireEvent.click(screen.getByTestId('draft-player-p2'));
+    rerender(dialog());
+    expect(screen.getByRole('combobox', { name: 'Townsfolk multiplier' })).toHaveTextContent('1x');
+    fireEvent.click(screen.getByTestId('draft-player-p1'));
+    rerender(dialog());
+    expect(state.entries.find(({ playerId }) => playerId === 'p1')!.offer).toEqual(offer);
+    expect(screen.getByRole('combobox', { name: 'Townsfolk multiplier' })).toHaveTextContent('3x');
+
+    fireEvent.click(screen.getByRole('button', { name: /hand device to alice/i }));
+    expect(
+      screen.queryByRole('combobox', { name: 'Townsfolk multiplier' }),
+    ).not.toBeInTheDocument();
+    act(() => privateDraftRoll?.());
+    expect(state.entries.find(({ playerId }) => playerId === 'p1')!.offer).toEqual(offer);
+    act(() => privateDraftChoose?.(offer.offeredCharacterIds[0]));
+    rerender(dialog());
+    fireEvent.click(
+      screen.getByRole('button', { name: /confirm and return to storyteller board/i }),
+    );
+    fireEvent.click(screen.getByTestId('draft-player-p2'));
+    rerender(dialog());
+    expect(screen.getByRole('combobox', { name: 'Townsfolk multiplier' })).toHaveTextContent('1x');
+  });
+
   it('configures and creates a persisted draft', () => {
     const onDraftChange = vi.fn();
     render(

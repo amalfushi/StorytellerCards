@@ -1,6 +1,6 @@
 # Storyteller Cards — Progress Tracking
 
-> Last updated: 2026-09-11
+> Last updated: 2026-11-30
 
 ## Milestone Overview
 
@@ -52,6 +52,17 @@
 | M43       | Character Drafting — exact-feasibility offers, player choice and mulligans, hidden Drunk/Lunatic/Marionette identities, persistent Storyteller workflow, private handoff, and constrained randomized seating.                                                          | ✅ Complete                           | [details](milestones/43%20-%20character%20drafting/milestone43.md)                                    |
 | M44       | Personal Azure Deployment — single-container App Service, persistent JSON storage, Basic authentication, Bicep/ACR automation, immutable releases, live restart/persistence verification, cost controls, and teardown runbook.                                                        | ✅ Complete                           | [details](milestones/44%20-%20personal%20azure%20deployment/milestone44.md)                            |
 | M45       | Traveller Seat Management — persistent Game View arrival action, existing or inline-created roster identities, script-first Traveller selection, alignment and empty/new seat choice, and flexible departure with optional seat removal.                                           | ✅ Complete                           | [details](milestones/45%20-%20traveller%20seat%20management/milestone45.md)                            |
+| M46       | Live-session preparation — maximize draft wheels, stable per-player hidden previews, progressive Legion Townsfolk preference, and private per-roll type multipliers. First feedback batch implemented; milestone remains open for further playtesting feedback. | In progress | [script](milestones/46%20-%20a%20town%20of%20last%20words/A%20Town%20of%20Last%20Words.json) |
+
+## M46 Drafting Improvements
+
+- Up to three distinct legal characters stay on visible wheels; a separate mulligan is available only when a fourth eligible character exists.
+- Player-pill navigation reuses saved previews. Explicit regeneration or multiplier changes reroll the active offer; committed choices and setup changes invalidate stale previews.
+- Legion's first good player receives Townsfolk options when available. Later good players have default 15%, then 33% chances of one Outsider option, never multiple Outsider options in the same offer. An optional Lunatic does not replace the other Townsfolk choices.
+- Storyteller-only Townsfolk / Outsider / Minion / Demon multipliers support 0.5x, 1x, 2x, and 3x, preserve legal completions and reserved hidden characters, and reset after rolling. Legion defaults to 3x Townsfolk.
+- Seeded eight-player checks keep Lunatic near the expected one-in-four game frequency for one Outsider slot on a four-Outsider script; navigation does not reroll that reservation. No arbitrary Lunatic probability reduction was applied.
+- Reserved hidden characters take priority over the early Legion decision, so the M46 script cannot block its reserved Lunatic turn.
+- Validation: 4402 UI unit tests passing, 3 skipped; six drafting Storybook browser tests passing; the private handoff / mulligan / reload / final assignment Playwright scenario passing; TypeScript, targeted ESLint, and formatting checks passing.
 
 ## Key Design Decisions
 
