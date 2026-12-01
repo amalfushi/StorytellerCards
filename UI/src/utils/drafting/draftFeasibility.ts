@@ -1,6 +1,6 @@
 import { getDistribution } from '@/data/playerCountRules.ts';
 import { getLegionGoodCount } from '@/utils/adaptiveDistribution.ts';
-import type { CharacterType } from '@/types/index.ts';
+import type { CharacterDraftCounts, CharacterType } from '@/types/index.ts';
 import {
   CHARACTER_DRAFT_RULES,
   DraftSetupMode,
@@ -26,18 +26,14 @@ export interface DraftFeasibilityInput {
   setupMode?: DraftSetupModeValue;
   variableModifierValues?: Readonly<Record<string, number>>;
   characterCopyTargets?: Readonly<Record<string, number>>;
+  baseCounts?: Readonly<CharacterDraftCounts>;
 }
 
 export interface LegalDraftCandidateOptions {
   excludeCharacterIds?: readonly string[];
 }
 
-export interface DraftCompletionCounts {
-  Townsfolk: number;
-  Outsider: number;
-  Minion: number;
-  Demon: number;
-}
+export type DraftCompletionCounts = CharacterDraftCounts;
 
 interface SetupProfile {
   mode: DraftSetupMode;
@@ -111,7 +107,10 @@ function getCacheKey(input: DraftFeasibilityInput): string {
     .sort(([left], [right]) => left.localeCompare(right))
     .map(([id, value]) => `${id}:${value}`)
     .join(',');
-  return `${input.playerCount}|${input.setupMode ?? 'any'}|${script}|${committed}|${modifierValues}|${copyTargets}`;
+  const baseCounts = input.baseCounts
+    ? COUNTED_TYPES.map((type) => input.baseCounts![type]).join(',')
+    : 'default';
+  return `${input.playerCount}|${input.setupMode ?? 'any'}|${script}|${committed}|${modifierValues}|${copyTargets}|${baseCounts}`;
 }
 
 function countIds(ids: readonly string[]): Map<string, number> {
@@ -264,26 +263,58 @@ function canFillProfile(
   return searchStructural(0, selected);
 }
 
-function getBaseCounts(playerCount: number, mode: DraftSetupMode): DraftCompletionCounts[] {
+export function getDefaultDraftCounts(
+  playerCount: number,
+  mode: DraftSetupMode,
+): DraftCompletionCounts {
   const base = getDistribution(playerCount);
 
   if (mode === DraftSetupMode.Atheist) {
-    return [toCounts(playerCount - base.outsiders, base.outsiders, 0, 0)];
+    return toCounts(playerCount - base.outsiders, base.outsiders, 0, 0);
   }
   if (mode === DraftSetupMode.Legion) {
     const goodCount = getLegionGoodCount(playerCount);
-    return Array.from({ length: goodCount + 1 }, (_, outsiders) =>
-      toCounts(goodCount - outsiders, outsiders, 0, playerCount - goodCount),
-    );
+    return toCounts(goodCount, 0, 0, playerCount - goodCount);
   }
   if (mode === DraftSetupMode.LilMonsta) {
-    return [toCounts(base.townsfolk, base.outsiders, base.minions + 1, 0)];
+    return toCounts(base.townsfolk, base.outsiders, base.minions + 1, 0);
   }
   if (mode === DraftSetupMode.Summoner) {
-    return [toCounts(base.townsfolk + 1, base.outsiders, base.minions, 0)];
+    return toCounts(base.townsfolk + 1, base.outsiders, base.minions, 0);
   }
 
-  return [toCounts(base.townsfolk, base.outsiders, base.minions, base.demons)];
+  return toCounts(base.townsfolk, base.outsiders, base.minions, base.demons);
+}
+
+export function isValidDraftCounts(
+  counts: Readonly<DraftCompletionCounts>,
+  playerCount: number,
+): boolean {
+  return (
+    COUNTED_TYPES.every((type) => Number.isInteger(counts[type]) && counts[type] >= 0) &&
+    COUNTED_TYPES.reduce((total, type) => total + counts[type], 0) === playerCount
+  );
+}
+
+function getBaseCounts(
+  input: DraftFeasibilityInput,
+  mode: DraftSetupMode,
+): DraftCompletionCounts[] {
+  const base = input.baseCounts ?? getDefaultDraftCounts(input.playerCount, mode);
+  if (mode !== DraftSetupMode.Legion) return [{ ...base }];
+  if (base.Minion !== 0 || base.Demon < 1) return [];
+
+  // Good types are targets, not quotas; keep the configured good/Legion split.
+  const goodCount = base.Townsfolk + base.Outsider;
+  const outsiderCounts = [
+    base.Outsider,
+    ...Array.from({ length: goodCount + 1 }, (_, count) => count).filter(
+      (count) => count !== base.Outsider,
+    ),
+  ];
+  return outsiderCounts.map((outsiders) =>
+    toCounts(goodCount - outsiders, outsiders, 0, base.Demon),
+  );
 }
 
 function getModeCharacterId(mode: DraftSetupMode): string | undefined {
@@ -429,7 +460,7 @@ function findCompletionInMode(
     MODE_CHARACTER_IDS.forEach((id) => forbiddenModeIds.add(id));
   }
 
-  for (const base of getBaseCounts(input.playerCount, mode)) {
+  for (const base of getBaseCounts(input, mode)) {
     let completionCounts: DraftCompletionCounts | undefined;
     const found = enumerateModifierSelections(
       modifierIds,
@@ -470,7 +501,8 @@ function findLegalDraftCompletion(input: DraftFeasibilityInput): DraftCompletion
     !Number.isInteger(input.playerCount) ||
     input.playerCount < 5 ||
     input.playerCount > 15 ||
-    input.committedCharacterIds.length > input.playerCount
+    input.committedCharacterIds.length > input.playerCount ||
+    (input.baseCounts !== undefined && !isValidDraftCounts(input.baseCounts, input.playerCount))
   ) {
     return undefined;
   }

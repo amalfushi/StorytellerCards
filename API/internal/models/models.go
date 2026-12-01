@@ -216,6 +216,7 @@ type CharacterDraftState struct {
 	ActivePlayerID         string                        `json:"activePlayerId,omitempty"`
 	VariableModifierValues map[string]int                `json:"variableModifierValues,omitempty"`
 	CharacterCopyTargets   map[string]int                `json:"characterCopyTargets,omitempty"`
+	BaseCounts             map[CharacterType]int         `json:"baseCounts,omitempty"`
 	Entries                []CharacterDraftEntry         `json:"entries"`
 	BlockedReason          string                        `json:"blockedReason,omitempty"`
 	Revision               int                           `json:"revision"`

@@ -368,6 +368,7 @@ export type DraftableCharacterType = Extract<
   CharacterType,
   'Townsfolk' | 'Outsider' | 'Minion' | 'Demon'
 >;
+export type CharacterDraftCounts = Record<DraftableCharacterType, number>;
 
 export interface CharacterDraftOfferSnapshot {
   offeredCharacterIds: string[];
@@ -410,6 +411,8 @@ export interface CharacterDraftState {
   activePlayerId?: PlayerId;
   variableModifierValues?: Record<string, number>;
   characterCopyTargets?: Record<string, number>;
+  /** Storyteller-selected base distribution; character setup modifiers still apply. */
+  baseCounts?: CharacterDraftCounts;
   entries: CharacterDraftEntry[];
   blockedReason?: string;
   revision: number;

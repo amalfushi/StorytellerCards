@@ -2,6 +2,7 @@ import { test, expect } from '@playwright/test';
 import type { APIRequestContext, Page } from '@playwright/test';
 import { fileURLToPath } from 'url';
 import path from 'path';
+import { readFile } from 'fs/promises';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -309,7 +310,12 @@ test.describe('Game Lifecycle', () => {
 
     await createAndOpenSession(page, 'Character Draft Test');
     const fixtureFilePath = path.resolve(__dirname, 'fixtures', 'test-script.json');
-    await page.locator('input[type="file"]').setInputFiles(fixtureFilePath);
+    const script = JSON.parse(await readFile(fixtureFilePath, 'utf8'));
+    await page.locator('input[type="file"]').setInputFiles({
+      name: 'test-script.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify([...script, 'recluse'])),
+    });
     await expect(page.getByText('Test Script')).toBeVisible();
 
     await addRosterPlayer(page, 'Player 6', 6);
@@ -322,6 +328,9 @@ test.describe('Game Lifecycle', () => {
     await page.getByText('Game 1', { exact: true }).click();
     await page.getByRole('button', { name: 'Select Characters', exact: true }).click();
     await page.getByRole('button', { name: 'Start character draft' }).click();
+    await page.getByRole('button', { name: 'Advanced character counts' }).click();
+    await page.getByRole('spinbutton', { name: 'Townsfolk expected count' }).fill('4');
+    await page.getByRole('spinbutton', { name: 'Outsider expected count' }).fill('1');
     await page.getByRole('button', { name: 'Generate draft' }).click();
     await page
       .getByRole('button', { name: /Not drafted/ })
@@ -348,6 +357,12 @@ test.describe('Game Lifecycle', () => {
     await page.getByRole('button', { name: 'Resume character draft' }).click();
     await expect(page.getByText('1 of 7 players complete')).toBeVisible();
     await expect(page.getByRole('button', { name: /Not drafted/ })).toHaveCount(6);
+    await expect(page.getByText('Outsider: 1', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Advanced character counts' }).click();
+    await expect(page.getByRole('spinbutton', { name: 'Townsfolk expected count' })).toHaveValue(
+      '4',
+    );
+    await page.getByRole('button', { name: 'Advanced character counts' }).click();
 
     for (let remainingDrafts = 0; remainingDrafts < 7; remainingDrafts += 1) {
       let handoffButton = page.getByRole('button', { name: /Hand device to/ });
@@ -377,6 +392,12 @@ test.describe('Game Lifecycle', () => {
     });
     expect(gameData).not.toBeNull();
     expect(gameData.characterDraft.status).toBe('complete');
+    expect(gameData.characterDraft.baseCounts).toEqual({
+      Townsfolk: 4,
+      Outsider: 1,
+      Minion: 1,
+      Demon: 1,
+    });
     expect(gameData.characterDraft.entries).toHaveLength(7);
     expect(
       gameData.participants.every(

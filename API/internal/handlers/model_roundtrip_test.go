@@ -241,6 +241,12 @@ func TestGameRoundtripFull(t *testing.T) {
 			CharacterCopyTargets: map[string]int{
 				"villageidiot": 3,
 			},
+			BaseCounts: map[models.CharacterType]int{
+				models.Townsfolk: 3,
+				models.Outsider:  1,
+				models.Minion:    0,
+				models.Demon:     8,
+			},
 			Entries: []models.CharacterDraftEntry{
 				{
 					PlayerID: "p-alice",
@@ -391,6 +397,9 @@ func TestGameRoundtripFull(t *testing.T) {
 	assertEq(t, "game.characterDraft.activePlayerId", got.CharacterDraft.ActivePlayerID, "p-bob")
 	assertEq(t, "game.characterDraft.variableModifierValues['godfather']", got.CharacterDraft.VariableModifierValues["godfather"], -1)
 	assertEq(t, "game.characterDraft.characterCopyTargets['villageidiot']", got.CharacterDraft.CharacterCopyTargets["villageidiot"], 3)
+	if !reflect.DeepEqual(got.CharacterDraft.BaseCounts, sent.CharacterDraft.BaseCounts) {
+		t.Errorf("game.characterDraft.baseCounts = %v, want %v", got.CharacterDraft.BaseCounts, sent.CharacterDraft.BaseCounts)
+	}
 	assertEq(t, "game.characterDraft.entries[0].actualCharacterId", got.CharacterDraft.Entries[0].ActualCharacterID, "washerwoman")
 	if got.CharacterDraft.Entries[0].Offer.MulliganCharacterID == nil {
 		t.Fatal("game.characterDraft.entries[0].offer.mulliganCharacterId should not be nil")

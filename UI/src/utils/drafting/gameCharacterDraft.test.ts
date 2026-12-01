@@ -6,6 +6,7 @@ import { DraftSetupMode } from '@/utils/drafting/draftRules.ts';
 import {
   createGameCharacterDraft,
   getHiddenOutsiderRolls,
+  getDraftExpectedCharacterCounts,
   maskDraftOfferIdentities,
   regenerateGameCharacterDraftOffer,
   resolveGameCharacterDraft,
@@ -207,6 +208,200 @@ function createDraftWithHiddenOutsider(
 }
 
 describe('gameCharacterDraft', () => {
+  it('reconciles twelve-player Legion targets after two Townsfolk and a nudged Outsider pick', () => {
+    const rollConfig = { ...lastWordsConfig(), playerCount: 12, setupMode: DraftSetupMode.Legion };
+    const playerIds = Array.from({ length: 12 }, (_, index) => `p${index + 1}`);
+    let state = createGameCharacterDraft(playerIds, rollConfig, seededRandom(42));
+    for (let index = 0; index < 3; index += 1) {
+      const playerId = playerIds.find(
+        (id) =>
+          !state.entries.some((entry) => entry.playerId === id && entry.actualCharacterId) &&
+          state.plannedCharacterTypes?.[id]?.[0] !== CharacterType.Demon,
+      )!;
+      state = selectGameCharacterDraftPlayer(state, rollConfig, playerId, seededRandom(42));
+      if (index === 2) {
+        state = regenerateGameCharacterDraftOffer(
+          state,
+          { ...rollConfig, typeMultipliers: { Townsfolk: 0.5, Outsider: 3 } },
+          () => 0,
+        );
+      }
+      const offer = state.entries.find((entry) => entry.playerId === playerId)!.offer;
+      const expectedType = index === 2 ? CharacterType.Outsider : CharacterType.Townsfolk;
+      const choice = offer.offeredCharacterIds.find((id) => {
+        const actualId = offer.actualCharacterIdsByOfferedId?.[id] ?? id;
+        return (
+          rollConfig.scriptCharacters.find((character) => character.id === actualId)?.type ===
+          expectedType
+        );
+      });
+      expect(choice).toBeDefined();
+      if (offer.mulliganCharacterId) {
+        const actualId =
+          offer.actualCharacterIdsByOfferedId?.[offer.mulliganCharacterId] ??
+          offer.mulliganCharacterId;
+        expect(
+          rollConfig.scriptCharacters.find((character) => character.id === actualId)?.type,
+        ).toBe(CharacterType.Townsfolk);
+      }
+      state = resolveGameCharacterDraft(state, rollConfig, choice!, 'choice', seededRandom(42));
+    }
+    expect(getDraftExpectedCharacterCounts(state, 12, rollConfig.scriptCharacters)).toMatchObject({
+      townsfolk: 2,
+      outsiders: 1,
+      minions: 0,
+      demons: 9,
+      total: 12,
+    });
+    expect(upgradeLegacyGameCharacterDraft(state, rollConfig, seededRandom(42))).toBe(state);
+    while (state.status === 'drafting') {
+      const playerId = playerIds.find(
+        (id) => !state.entries.some((entry) => entry.playerId === id && entry.actualCharacterId),
+      )!;
+      state = selectGameCharacterDraftPlayer(state, rollConfig, playerId, seededRandom(42));
+      expect(state.status).toBe('drafting');
+      state = resolveGameCharacterDraft(state, rollConfig, 'legion', 'choice', seededRandom(42));
+    }
+    expect(state.status).toBe('complete');
+    expect(state.entries.filter((entry) => entry.actualCharacterId === 'legion')).toHaveLength(9);
+  });
+
+  it('persists custom Legion counts across reload and completes with four good players', () => {
+    const rollConfig = {
+      ...lastWordsConfig(),
+      playerCount: 12,
+      setupMode: DraftSetupMode.Legion,
+      baseCounts: { Townsfolk: 3, Outsider: 1, Minion: 0, Demon: 8 },
+    };
+    const playerIds = Array.from({ length: 12 }, (_, index) => `p${index + 1}`);
+    let state: CharacterDraftState = JSON.parse(
+      JSON.stringify(createGameCharacterDraft(playerIds, rollConfig, seededRandom(42))),
+    );
+    expect(state.baseCounts).toEqual(rollConfig.baseCounts);
+    expect(getDraftExpectedCharacterCounts(state, 12, rollConfig.scriptCharacters)).toMatchObject({
+      townsfolk: 3,
+      outsiders: 1,
+      demons: 8,
+    });
+    const goodPlayerIds = playerIds.filter(
+      (id) => state.plannedCharacterTypes?.[id]?.[0] !== CharacterType.Demon,
+    );
+    expect(goodPlayerIds).toHaveLength(4);
+    for (const playerId of [
+      ...goodPlayerIds,
+      ...playerIds.filter((id) => !goodPlayerIds.includes(id)),
+    ]) {
+      state = selectGameCharacterDraftPlayer(
+        state,
+        { ...rollConfig, baseCounts: undefined },
+        playerId,
+        seededRandom(42),
+      );
+      expect(state.status, state.blockedReason).toBe('drafting');
+      const offer = state.entries.find((entry) => entry.playerId === playerId)!.offer;
+      state = resolveGameCharacterDraft(
+        state,
+        { ...rollConfig, baseCounts: undefined },
+        offer.offeredCharacterIds[0],
+        'choice',
+        seededRandom(42),
+      );
+    }
+    expect(state.status).toBe('complete');
+    expect(state.entries.filter((entry) => entry.actualCharacterId === 'legion')).toHaveLength(8);
+  });
+
+  it('applies custom counts mid-draft and invalidates previews without losing committed choices', () => {
+    const rollConfig = { ...lastWordsConfig(), playerCount: 12, setupMode: DraftSetupMode.Legion };
+    const playerIds = Array.from({ length: 12 }, (_, index) => `p${index + 1}`);
+    let state = createGameCharacterDraft(playerIds, rollConfig, seededRandom(42));
+    const goodId = playerIds.find(
+      (id) => state.plannedCharacterTypes?.[id]?.[0] !== CharacterType.Demon,
+    )!;
+    state = selectGameCharacterDraftPlayer(state, rollConfig, goodId, seededRandom(42));
+    const choice = state.entries[0].offer.offeredCharacterIds[0];
+    state = resolveGameCharacterDraft(state, rollConfig, choice, 'choice', seededRandom(42));
+    const nextId = playerIds.find((id) => id !== goodId)!;
+    state = selectGameCharacterDraftPlayer(state, rollConfig, nextId, seededRandom(42));
+    const changed = updateGameCharacterDraftSetup(
+      state,
+      rollConfig,
+      {
+        baseCounts: { Townsfolk: 3, Outsider: 1, Minion: 0, Demon: 8 },
+      },
+      seededRandom(42),
+    );
+    expect(changed.activePlayerId).toBeUndefined();
+    expect(changed.entries).toHaveLength(1);
+    expect(changed.entries[0].actualCharacterId).toBe(choice);
+    expect(
+      Object.values(changed.plannedCharacterTypes!).filter(
+        (types) => types?.[0] === CharacterType.Demon,
+      ),
+    ).toHaveLength(8);
+    expect(
+      updateGameCharacterDraftSetup(changed, rollConfig, { baseCounts: null }, seededRandom(42))
+        .baseCounts,
+    ).toBeUndefined();
+  });
+
+  it('completes a custom Standard draft with more Minions than the normal distribution', () => {
+    const rollConfig = {
+      ...config,
+      baseCounts: { Townsfolk: 2, Outsider: 0, Minion: 2, Demon: 1 },
+    };
+    const completed = completeDraft(rollConfig);
+    expect(completed.status).toBe('complete');
+    expect(
+      completed.entries.filter(
+        (entry) =>
+          config.scriptCharacters.find(({ id }) => id === entry.actualCharacterId)?.type ===
+          CharacterType.Minion,
+      ),
+    ).toHaveLength(2);
+  });
+
+  it('rejects count edits incompatible with committed characters without changing the draft', () => {
+    const completed = completeDraft(config);
+    expect(() =>
+      updateGameCharacterDraftSetup(completed, config, {
+        baseCounts: { Townsfolk: 0, Outsider: 3, Minion: 1, Demon: 1 },
+      }),
+    ).toThrow('selected and reserved characters');
+    expect(completed.status).toBe('complete');
+    expect(completed.baseCounts).toBeUndefined();
+  });
+
+  it('updates standard expected counts when a valid pick needs a future count modifier', () => {
+    const rollConfig = {
+      ...outsiderHiddenRollConfig(8),
+      scriptCharacters: outsiderHiddenRollConfig(8).scriptCharacters.filter(
+        ({ id }) => !['fanggu', 'godfather', 'drunk', 'lunatic'].includes(id),
+      ),
+    };
+    const playerIds = Array.from({ length: 8 }, (_, index) => `p${index + 1}`);
+    const state = createGameCharacterDraft(playerIds, rollConfig, seededRandom(42));
+    const resolved: CharacterDraftState = {
+      ...state,
+      entries: ['butler', 'recluse'].map((id, index) => ({
+        playerId: playerIds[index],
+        offer: {
+          offeredCharacterIds: [id],
+          mulliganCharacterId: null,
+          rolledCharacterTypes: [],
+          legalCandidateCount: 1,
+        },
+        selectedCharacterId: id,
+        actualCharacterId: id,
+        apparentCharacterId: id,
+        resolution: 'choice',
+      })),
+    };
+    expect(getDraftExpectedCharacterCounts(resolved, 8, rollConfig.scriptCharacters)).toMatchObject(
+      { townsfolk: 3, outsiders: 3, minions: 1, demons: 1 },
+    );
+  });
+
   it('lets the actual M46 script draft its reserved Lunatic before the early Legion decision', () => {
     const rollConfig = lastWordsConfig();
     const created = createDraftWithHiddenOutsider(rollConfig, 'lunatic');

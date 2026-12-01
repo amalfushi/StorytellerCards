@@ -4,6 +4,7 @@ import {
   hasLegalDraftCompletion,
   type DraftCharacter,
   type DraftFeasibilityInput,
+  type DraftCompletionCounts,
 } from '@/utils/drafting/draftFeasibility.ts';
 import type { DraftSetupMode } from '@/utils/drafting/draftRules.ts';
 
@@ -48,6 +49,7 @@ export interface DraftSessionConfig {
   reservedCharacterIds?: readonly string[];
   variableModifierValues?: Readonly<Record<string, number>>;
   characterCopyTargets?: Readonly<Record<string, number>>;
+  baseCounts?: Readonly<DraftCompletionCounts>;
   typeMultipliers?: DraftTypeMultipliers;
   legionGoodOutsiderChance?: number;
 }
@@ -291,6 +293,7 @@ function toFeasibilityInput(
     setupMode: config.setupMode,
     variableModifierValues: config.variableModifierValues,
     characterCopyTargets: config.characterCopyTargets,
+    baseCounts: config.baseCounts,
   };
 }
 

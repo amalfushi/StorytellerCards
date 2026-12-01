@@ -1,6 +1,6 @@
 # Storyteller Cards — Progress Tracking
 
-> Last updated: 2026-11-30
+> Last updated: 2026-12-01
 
 ## Milestone Overview
 
@@ -58,11 +58,13 @@
 
 - Up to three distinct legal characters stay on visible wheels; a separate mulligan is available only when a fourth eligible character exists.
 - Player-pill navigation reuses saved previews. Explicit regeneration or multiplier changes reroll the active offer; committed choices and setup changes invalidate stale previews.
-- Legion's first good player receives Townsfolk options when available. Later good players have default 15%, then 33% chances of one Outsider option, never multiple Outsider options in the same offer. An optional Lunatic does not replace the other Townsfolk choices.
+- Legion's first good player receives Townsfolk options when available. Later good players have default 15%, then 33% chances of one Outsider option, never multiple Outsider options in the same offer. Good-player mulligans remain Townsfolk-only. An optional Lunatic does not replace the other Townsfolk choices.
+- Advanced character counts default to the existing distribution in every drafting mode. Storytellers can override or reset base counts before or during a draft; character setup modifiers still apply, committed choices and hidden reservations remain protected, and count changes invalidate unresolved offers. Overrides persist through reload and API synchronization.
+- Legion's good/evil ratio follows the configured counts, including four good players and eight Legion at twelve players. Townsfolk/Outsider targets remain advisory and reconcile with actual good picks. Standard targets also reconcile when a legal pick requires a future count modifier, rather than reporting a false mismatch.
 - Storyteller-only Townsfolk / Outsider / Minion / Demon multipliers support 0.5x, 1x, 2x, and 3x, preserve legal completions and reserved hidden characters, and reset after rolling. Legion defaults to 3x Townsfolk.
 - Seeded eight-player checks keep Lunatic near the expected one-in-four game frequency for one Outsider slot on a four-Outsider script; navigation does not reroll that reservation. No arbitrary Lunatic probability reduction was applied.
 - Reserved hidden characters take priority over the early Legion decision, so the M46 script cannot block its reserved Lunatic turn.
-- Validation: 4402 UI unit tests passing, 3 skipped; six drafting Storybook browser tests passing; the private handoff / mulligan / reload / final assignment Playwright scenario passing; TypeScript, targeted ESLint, and formatting checks passing.
+- Validation: 4416 UI unit tests passing, 3 skipped; seven drafting Storybook browser tests passing; API unit and roundtrip suites passing; the private handoff / mulligan / reload / final assignment Playwright scenario passing with a persisted non-default distribution; TypeScript, targeted ESLint, and formatting checks passing.
 
 ## Key Design Decisions
 

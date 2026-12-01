@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { useState } from 'react';
+import type { CharacterDraftState } from '@/types/index.ts';
 import { expect, fn, userEvent, within } from 'storybook/test';
 import { allCharacters } from '@/data/characters/index.ts';
 import { CharacterDraftDialog } from '@/components/Drafting/CharacterDraftDialog.tsx';
@@ -41,6 +42,41 @@ type Story = StoryObj<typeof meta>;
 
 /** Production draft configuration shown from the normal game setup flow. */
 export const ConfigureDraft: Story = {};
+
+/** Advanced counts let the Storyteller balance a twelve-player Legion game without changing defaults. */
+export const EditableLegionCounts: Story = {
+  args: {
+    playerIds: Array.from({ length: 12 }, (_, index) => `p${index + 1}`),
+    playerNames: Object.fromEntries(
+      Array.from({ length: 12 }, (_, index) => [`p${index + 1}`, `Player ${index + 1}`]),
+    ),
+    scriptCharacters: allCharacters.filter(
+      (character) => character.edition === 'tb' || character.id === 'legion',
+    ),
+  },
+  render: function StatefulDraft(args) {
+    const [draft, setDraft] = useState<CharacterDraftState>();
+    return <CharacterDraftDialog {...args} draftState={draft} onDraftChange={setDraft} />;
+  },
+  play: async ({ canvasElement }) => {
+    const screen = within(canvasElement.ownerDocument.body);
+    await userEvent.click(screen.getByRole('combobox', { name: 'Setup mode' }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Legion' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Advanced character counts' }));
+    const outsiders = screen.getByRole('spinbutton', { name: 'Outsider expected count' });
+    const demons = screen.getByRole('spinbutton', { name: 'Demon expected count' });
+    await expect(demons).toHaveValue(9);
+    await userEvent.clear(outsiders);
+    await userEvent.type(outsiders, '1');
+    await expect(screen.getByRole('button', { name: 'Generate draft' })).toBeDisabled();
+    await userEvent.clear(demons);
+    await userEvent.type(demons, '8');
+    await userEvent.click(screen.getByRole('button', { name: 'Generate draft' }));
+    await expect(screen.getByText('Demon: 8')).toBeVisible();
+    await expect(screen.getByText('Outsider: 1')).toBeVisible();
+    await expect(screen.getByText('0 of 12 players complete')).toBeVisible();
+  },
+};
 
 /** Storyteller board after players have completed type-colored draft selections. */
 export const StorytellerBoard: Story = {

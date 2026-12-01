@@ -98,6 +98,84 @@ function seededRandom(seed: number): () => number {
 }
 
 describe('CharacterDraftDialog', () => {
+  it('defaults advanced Legion counts and persists a custom four-good twelve-player draft', () => {
+    const onDraftChange = vi.fn();
+    render(
+      <CharacterDraftDialog
+        open
+        playerIds={Array.from({ length: 12 }, (_, index) => `p${index + 1}`)}
+        playerNames={{}}
+        scriptCharacters={[...scriptCharacters, character('legion', CharacterType.Demon)]}
+        onClose={vi.fn()}
+        onDraftChange={onDraftChange}
+        onDraftComplete={vi.fn()}
+      />,
+    );
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Setup mode' }));
+    fireEvent.click(screen.getByRole('option', { name: 'Legion' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Advanced character counts' }));
+    const outsiders = screen.getByRole('spinbutton', { name: 'Outsider expected count' });
+    const demons = screen.getByRole('spinbutton', { name: 'Demon expected count' });
+    expect(demons).toHaveValue(9);
+    expect(outsiders).toHaveValue(0);
+    fireEvent.change(outsiders, { target: { value: '1' } });
+    expect(screen.getByRole('button', { name: 'Generate draft' })).toBeDisabled();
+    fireEvent.change(demons, { target: { value: '8' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Generate draft' }));
+    expect(onDraftChange).toHaveBeenCalledWith(
+      expect.objectContaining({
+        status: 'drafting',
+        baseCounts: { Townsfolk: 3, Outsider: 1, Minion: 0, Demon: 8 },
+      }),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Reset counts to defaults' }));
+    expect(demons).toHaveValue(9);
+    expect(outsiders).toHaveValue(0);
+  });
+
+  it('applies and resets advanced counts on an existing Storyteller board', () => {
+    const characters = [...scriptCharacters, character('legion', CharacterType.Demon)];
+    const playerIds = Array.from({ length: 12 }, (_, index) => `p${index + 1}`);
+    const config = {
+      playerCount: 12,
+      setupMode: 'legion' as const,
+      scriptCharacters: toDraftCharacters(characters),
+    };
+    let state = createGameCharacterDraft(playerIds, config, seededRandom(42));
+    const onDraftChange = vi.fn((next: CharacterDraftState) => {
+      state = next;
+    });
+    const dialog = () => (
+      <CharacterDraftDialog
+        open
+        playerIds={playerIds}
+        playerNames={{}}
+        scriptCharacters={characters}
+        draftState={state}
+        onClose={vi.fn()}
+        onDraftChange={onDraftChange}
+        onDraftComplete={vi.fn()}
+      />
+    );
+    const { rerender } = render(dialog());
+    fireEvent.click(screen.getByRole('button', { name: 'Advanced character counts' }));
+    fireEvent.change(screen.getByRole('spinbutton', { name: 'Outsider expected count' }), {
+      target: { value: '1' },
+    });
+    fireEvent.change(screen.getByRole('spinbutton', { name: 'Demon expected count' }), {
+      target: { value: '8' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Apply character counts' }));
+    rerender(dialog());
+    expect(state.baseCounts).toEqual({ Townsfolk: 3, Outsider: 1, Minion: 0, Demon: 8 });
+    expect(screen.getByText('Demon: 8')).toBeVisible();
+    expect(screen.getByText('Outsider: 1')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Reset counts to defaults' }));
+    rerender(dialog());
+    expect(state.baseCounts).toBeUndefined();
+    expect(screen.getByText('Demon: 9')).toBeVisible();
+  });
+
   it('keeps player previews stable and applies private per-roll multipliers that reset after rolling', () => {
     const characters = scriptCharacters.filter(
       ({ id }) => id !== 'godfather' && id !== 'villageidiot',

@@ -21,8 +21,11 @@ import {
 } from '@/utils/drafting/draftSession.ts';
 import {
   getLegalDraftCompletionCounts,
+  getDefaultDraftCounts,
   hasLegalDraftCompletion,
+  isValidDraftCounts,
   type DraftCharacter,
+  type DraftCompletionCounts,
 } from '@/utils/drafting/draftFeasibility.ts';
 import {
   CHARACTER_DRAFT_RULES,
@@ -325,7 +328,7 @@ function withOutsiderCharacterRolls(
     (playerId) => state.plannedCharacterTypes?.[playerId]?.[0] === CharacterType.Outsider,
   );
   const targetRollCount = Math.min(
-    getDraftExpectedCharacterCounts(state, config.playerCount).outsiders,
+    getDraftExpectedCharacterCounts(state, config.playerCount, config.scriptCharacters).outsiders,
     outsiderCharacterIds.length,
   );
   if (targetRollCount === 0) return state;
@@ -439,17 +442,58 @@ function rollEarlyDemonCharacterId(
 export function getDraftExpectedCharacterCounts(
   state: CharacterDraftState,
   playerCount: number,
+  scriptCharacters: readonly DraftCharacter[],
 ): AdaptiveTargets {
   const selectedCharacterIds = committedCharacterIds(state);
   const setupCharacterId = SETUP_MODE_CHARACTER_IDS[state.setupMode];
   if (setupCharacterId && !selectedCharacterIds.includes(setupCharacterId)) {
     selectedCharacterIds.push(setupCharacterId);
   }
-  return calculateAdaptiveTargets(playerCount, selectedCharacterIds, {
+  const adaptive = calculateAdaptiveTargets(playerCount, selectedCharacterIds, {
     variableModifierValues: state.variableModifierValues,
     xaanX: state.variableModifierValues?.xaan,
     extraVillageIdiots: Math.max(0, (state.characterCopyTargets?.villageidiot ?? 1) - 1),
   });
+  const actualCounts = new Map<DraftableCharacterType, number>();
+  for (const id of committedCharacterIds(state)) {
+    const type = scriptCharacters.find((character) => character.id === id)?.type;
+    if (type) actualCounts.set(type, (actualCounts.get(type) ?? 0) + 1);
+  }
+  const exceedsTarget = (
+    [
+      [CharacterType.Townsfolk, adaptive.townsfolk],
+      [CharacterType.Outsider, adaptive.outsiders],
+      [CharacterType.Minion, adaptive.minions],
+      [CharacterType.Demon, adaptive.demons],
+    ] as const
+  ).some(([type, target]) => (actualCounts.get(type) ?? 0) > target);
+  const completion =
+    state.baseCounts || exceedsTarget
+      ? getLegalDraftCompletionCounts({
+          playerCount,
+          scriptCharacters,
+          committedCharacterIds: committedCharacterIds(state),
+          setupMode: state.setupMode,
+          variableModifierValues: state.variableModifierValues,
+          characterCopyTargets: state.characterCopyTargets,
+          baseCounts: state.baseCounts,
+        })
+      : undefined;
+  return completion
+    ? {
+        ...adaptive,
+        townsfolk: completion.Townsfolk,
+        outsiders: completion.Outsider,
+        minions: completion.Minion,
+        demons: completion.Demon,
+        total: playerCount,
+      }
+    : adaptive;
+}
+
+function legionGoodCount(state: CharacterDraftState, playerCount: number): number {
+  const counts = state.baseCounts ?? getDefaultDraftCounts(playerCount, DraftSetupMode.Legion);
+  return counts.Townsfolk + counts.Outsider;
 }
 
 export function replanGameCharacterDraftTypes(
@@ -468,7 +512,7 @@ export function replanGameCharacterDraftTypes(
     (playerId) => !resolvedPlayerIds.has(playerId),
   );
   if (state.setupMode === DraftSetupMode.Legion) {
-    const goodCount = getLegionGoodCount(config.playerCount);
+    const goodCount = legionGoodCount(state, config.playerCount);
     const legionCount = config.playerCount - goodCount;
     const selectedCharacterIds = committedCharacterIds(state);
     const incompatibleEvilCharacterId = selectedCharacterIds.find((id) => {
@@ -567,9 +611,14 @@ export function replanGameCharacterDraftTypes(
           setupMode: config.setupMode,
           variableModifierValues: state.variableModifierValues,
           characterCopyTargets: state.characterCopyTargets,
+          baseCounts: state.baseCounts,
         })
       : undefined;
-  const expected = getDraftExpectedCharacterCounts(state, config.playerCount);
+  const expected = getDraftExpectedCharacterCounts(
+    state,
+    config.playerCount,
+    config.scriptCharacters,
+  );
   const remainingByType = new Map<DraftableCharacterType, number>([
     [CharacterType.Townsfolk, completionCounts?.Townsfolk ?? expected.townsfolk],
     [CharacterType.Outsider, completionCounts?.Outsider ?? expected.outsiders],
@@ -628,6 +677,7 @@ export function updateGameCharacterDraftSetup(
   updates: {
     variableModifierValues?: Record<string, number>;
     characterCopyTargets?: Record<string, number>;
+    baseCounts?: DraftCompletionCounts | null;
   },
   random: DraftRandomSource = Math.random,
 ): CharacterDraftState {
@@ -635,12 +685,44 @@ export function updateGameCharacterDraftSetup(
     ...config,
     variableModifierValues: updates.variableModifierValues ?? state.variableModifierValues,
     characterCopyTargets: updates.characterCopyTargets ?? state.characterCopyTargets,
+    baseCounts: updates.baseCounts === null ? undefined : (updates.baseCounts ?? state.baseCounts),
   };
+  if (updates.baseCounts !== undefined) {
+    if (nextConfig.baseCounts && !isValidDraftCounts(nextConfig.baseCounts, config.playerCount)) {
+      throw new Error(
+        'Character counts must be non-negative whole numbers totaling the player count.',
+      );
+    }
+    const reservedIds = [
+      ...(state.marionetteRoll?.characterId === 'marionette' ? [state.marionetteRoll] : []),
+      ...getHiddenOutsiderRolls(state),
+    ].filter(
+      (roll) =>
+        !state.entries.some((entry) => entry.playerId === roll.playerId && entry.actualCharacterId),
+    );
+    if (
+      !hasLegalDraftCompletion({
+        ...nextConfig,
+        setupMode: state.setupMode,
+        committedCharacterIds: [
+          ...committedCharacterIds(state),
+          ...reservedIds.map((roll) => roll.characterId),
+        ],
+      })
+    ) {
+      throw new Error(
+        'These counts cannot complete the draft with its selected and reserved characters.',
+      );
+    }
+  }
   return withHiddenCharacterRolls(
     replanGameCharacterDraftTypes(
       {
         ...state,
         ...updates,
+        baseCounts: nextConfig.baseCounts,
+        status: state.status === 'complete' ? 'complete' : 'drafting',
+        blockedReason: undefined,
         entries: state.entries.filter((entry) => entry.actualCharacterId !== undefined),
         activePlayerId: undefined,
         revision: state.revision + 1,
@@ -672,6 +754,7 @@ export function createGameCharacterDraft(
     characterCopyTargets: config.characterCopyTargets
       ? { ...config.characterCopyTargets }
       : undefined,
+    baseCounts: config.baseCounts ? { ...config.baseCounts } : undefined,
     entries: [],
     blockedReason: session.blockedReason,
     revision: 1,
@@ -735,9 +818,13 @@ export function upgradeLegacyGameCharacterDraft(
     }
     return state;
   }
-  if (state.status !== 'drafting') return state;
+  if (state.status !== 'drafting' || state.setupMode === DraftSetupMode.Legion) return state;
 
-  const expected = getDraftExpectedCharacterCounts(state, config.playerCount);
+  const expected = getDraftExpectedCharacterCounts(
+    state,
+    config.playerCount,
+    config.scriptCharacters,
+  );
   if (
     state.outsiderHiddenRoll !== undefined &&
     state.outsiderCharacterRolls === undefined &&
@@ -796,7 +883,7 @@ function hasValidLegionPlans(state: CharacterDraftState, config: DraftSessionCon
   );
   const remainingLegionCount =
     playerCount -
-    getLegionGoodCount(playerCount) -
+    legionGoodCount(state, playerCount) -
     state.entries.filter((entry) => entry.actualCharacterId === 'legion').length;
   let plannedLegionCount = 0;
 
@@ -888,6 +975,7 @@ function configForDraftPlayer(
   const legionTransitionWindow = getLegionGoodCount(config.playerCount);
   const isEarlyLegionDecisionWindow =
     forcedCharacterId === undefined &&
+    state.baseCounts === undefined &&
     state.setupMode === DraftSetupMode.Standard &&
     state.entries.filter((entry) => entry.actualCharacterId).length <= legionTransitionWindow &&
     !hasRolledNonLegionEvil(state, config) &&
@@ -967,6 +1055,9 @@ function configForDraftPlayer(
     ...config,
     typeMultipliers,
     setupMode: state.setupMode,
+    baseCounts: state.baseCounts,
+    variableModifierValues: state.variableModifierValues,
+    characterCopyTargets: state.characterCopyTargets,
     legionGoodOutsiderChance: isLegionGoodPlayer
       ? completedGoodCount === 0
         ? 0
