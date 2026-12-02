@@ -42,6 +42,7 @@ import {
 import { DraftSetupMode, isProductionDraftSetupMode } from '@/utils/drafting/draftRules.ts';
 import {
   createGameCharacterDraft,
+  forceGameCharacterDraftLunaticOffer,
   getHiddenOutsiderRolls,
   getDraftExpectedCharacterCounts,
   regenerateGameCharacterDraftOffer,
@@ -425,6 +426,21 @@ export function CharacterDraftDialog({
     setSelectionConfirmation(null);
     setDraftError(undefined);
     onDraftChange(selectGameCharacterDraftPlayer(draftState, config, playerId));
+  };
+
+  const handleForceLunatic = () => {
+    if (!draftState) return;
+    try {
+      const forcedDraft = forceGameCharacterDraftLunaticOffer(draftState, config);
+      setPrivateHandoff(null);
+      setSelectionConfirmation(null);
+      setDraftError(undefined);
+      onDraftChange(forcedDraft);
+    } catch (error) {
+      setDraftError(
+        error instanceof Error ? error.message : 'The Lunatic offer could not be generated.',
+      );
+    }
   };
 
   const handleModifierValue = (characterId: string, value: number) => {
@@ -960,6 +976,23 @@ export function CharacterDraftDialog({
                                 : 'Choosing one of these fake characters secretly assigns '}
                               {actualCharacter?.name ?? actualCharacterId}.
                             </Typography>
+                            {actualCharacterId === 'lunatic' && (
+                              <>
+                                <Button
+                                  variant="contained"
+                                  color="warning"
+                                  disabled={hasPendingSetupChoice}
+                                  onClick={handleForceLunatic}
+                                  sx={{ mt: 1 }}
+                                >
+                                  Force Lunatic draft
+                                </Button>
+                                <Typography variant="body2" sx={{ mt: 1 }}>
+                                  Offer up to three distinct fake Demons from the script. Every
+                                  choice and any final mulligan secretly assigns Lunatic.
+                                </Typography>
+                              </>
+                            )}
                           </Box>
                         </Stack>
                       ),

@@ -303,6 +303,102 @@ test.describe('Game Lifecycle', () => {
     expect(startedGame.currentPhase).toBe('Night');
   });
 
+  test('persists a forced Lunatic offer and privately assigns its fake Demon mulligan', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 430, height: 932 });
+    await createAndOpenSession(page, 'Forced Lunatic Draft Test');
+    await page.locator('input[type="file"]').setInputFiles({
+      name: 'forced-lunatic-test.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(
+        JSON.stringify([
+          { id: '_meta', name: 'Forced Lunatic Test', author: 'Integration Test' },
+          'washerwoman',
+          'librarian',
+          'investigator',
+          'chef',
+          'empath',
+          'lunatic',
+          'poisoner',
+          'imp',
+          'po',
+          'pukka',
+          'nodashii',
+        ]),
+      ),
+    });
+    await expect(page.getByText('Forced Lunatic Test')).toBeVisible();
+    await addRosterPlayer(page, 'Player 6', 6);
+    await addRosterPlayer(page, 'Player 7', 7);
+    await page.getByRole('button', { name: /add seats for all players/i }).click();
+    await assignSeat(page, 6, 'Player 6');
+    await assignSeat(page, 7, 'Player 7');
+    await page.getByRole('button', { name: 'New Game' }).click();
+    await page.getByText('Game 1', { exact: true }).click();
+    const gameId = new URL(page.url()).pathname.split('/').pop()!;
+    await page.getByRole('button', { name: 'Select Characters', exact: true }).click();
+    await page.getByRole('button', { name: 'Start character draft' }).click();
+    await page.getByRole('combobox', { name: 'Drafting mode' }).click();
+    await page.getByRole('option', { name: 'Secret two character types' }).click();
+    await page.getByRole('button', { name: 'Advanced character counts' }).click();
+    await page.getByRole('spinbutton', { name: 'Townsfolk expected count' }).fill('4');
+    await page.getByRole('spinbutton', { name: 'Outsider expected count' }).fill('1');
+    await page.getByRole('button', { name: 'Generate draft' }).click();
+    const initial = await readGame(page, gameId);
+    const lunaticPlayerId = initial.characterDraft.outsiderCharacterRolls.find(
+      (roll: { characterId: string }) => roll.characterId === 'lunatic',
+    ).playerId;
+    await page.getByTestId(`draft-player-${lunaticPlayerId}`).click();
+    await page.getByRole('button', { name: 'Force Lunatic draft' }).click();
+    const forced = await readGame(page, gameId);
+    const forcedOffer = forced.characterDraft.entries.find(
+      (entry: { playerId: string }) => entry.playerId === lunaticPlayerId,
+    ).offer;
+    expect(forcedOffer.offeredCharacterIds).toHaveLength(3);
+    expect(new Set([...forcedOffer.offeredCharacterIds, forcedOffer.mulliganCharacterId])).toEqual(
+      new Set(['imp', 'po', 'pukka', 'nodashii']),
+    );
+    expect(new Set(Object.values(forcedOffer.actualCharacterIdsByOfferedId))).toEqual(
+      new Set(['lunatic']),
+    );
+
+    await page.reload();
+    await page.getByRole('button', { name: 'Select Characters', exact: true }).click();
+    await page.getByRole('button', { name: 'Resume character draft' }).click();
+    const restored = await readGame(page, gameId);
+    expect(
+      restored.characterDraft.entries.find(
+        (entry: { playerId: string }) => entry.playerId === lunaticPlayerId,
+      ).offer,
+    ).toEqual(forcedOffer);
+    await page.getByRole('button', { name: /hand device to/i }).click();
+    await expect(page.getByRole('button', { name: 'Force Lunatic draft' })).not.toBeVisible();
+    await expect(page.getByTestId('current-player-hidden-identity-warning')).not.toBeVisible();
+    await page.getByTestId('draft-roll-options').click();
+    for (let index = 0; index < 3; index += 1) {
+      await expect(page.getByTestId(`draft-choice-${index}`)).toHaveText(
+        /select (imp|po|pukka|no dashii)/i,
+      );
+    }
+    await page.getByTestId('draft-mulligan').click();
+    await page.getByTestId('confirm-draft-mulligan').click();
+    await page.getByTestId('roll-draft-mulligan').click();
+    await page.getByTestId('accept-draft-mulligan').click();
+    await expect(page.getByTestId('private-draft-confirmation')).not.toContainText('Lunatic');
+    await page.getByRole('button', { name: /confirm and return to storyteller board/i }).click();
+    const resolved = await readGame(page, gameId);
+    expect(
+      resolved.characterDraft.entries.find(
+        (entry: { playerId: string }) => entry.playerId === lunaticPlayerId,
+      ),
+    ).toMatchObject({
+      actualCharacterId: 'lunatic',
+      apparentCharacterId: forcedOffer.mulliganCharacterId,
+      resolution: 'mulligan',
+    });
+  });
+
   test('drafts through private handoff, mulligan, reload, and final assignment', async ({
     page,
   }) => {

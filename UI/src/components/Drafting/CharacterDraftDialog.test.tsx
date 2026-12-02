@@ -440,12 +440,69 @@ describe('CharacterDraftDialog', () => {
     expect(currentPlayerWarning).toHaveTextContent(
       /player's fake draft shows t1.*any selection secretly assigns marionette/i,
     );
+    expect(screen.queryByRole('button', { name: 'Force Lunatic draft' })).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: /hand device to alice/i }));
 
     expect(screen.getByTestId('private-draft')).toHaveTextContent('Alice');
     expect(screen.queryByText('Marionette')).not.toBeInTheDocument();
     expect(screen.queryByRole('img', { name: 'Marionette' })).not.toBeInTheDocument();
+  });
+
+  it('forces a Lunatic into three fake Demons and keeps the action out of the private handoff', () => {
+    const characters = outsiderHiddenCharacters.filter(
+      ({ id, type }) => type !== CharacterType.Outsider || id === 'lunatic',
+    );
+    const playerIds = Array.from({ length: 8 }, (_, index) => `p${index + 1}`);
+    const playerNames = Object.fromEntries(playerIds.map((id) => [id, id]));
+    const config = {
+      playerCount: 8,
+      scriptCharacters: toDraftCharacters(characters),
+      setupMode: 'standard' as const,
+      presentationMode: 'secret-two-types' as const,
+    };
+    const created = createGameCharacterDraft(playerIds, config, seededRandom(42));
+    const reservedId = getHiddenOutsiderRolls(created)[0].playerId;
+    const active = selectGameCharacterDraftPlayer(created, config, reservedId, seededRandom(43));
+    const onDraftChange = vi.fn();
+    const props = {
+      open: true,
+      playerIds,
+      playerNames,
+      scriptCharacters: characters,
+      onClose: vi.fn(),
+      onDraftChange,
+      onDraftComplete: vi.fn(),
+    };
+    const { rerender } = render(<CharacterDraftDialog {...props} draftState={active} />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Force Lunatic draft' }));
+    const forced = onDraftChange.mock.calls[0][0] as CharacterDraftState;
+    const offer = forced.entries.find(({ playerId }) => playerId === reservedId)!.offer;
+    expect(offer.offeredCharacterIds).toHaveLength(3);
+    expect(new Set(Object.values(offer.actualCharacterIdsByOfferedId ?? {}))).toEqual(
+      new Set(['lunatic']),
+    );
+    rerender(<CharacterDraftDialog {...props} draftState={forced} />);
+    expect(screen.getByTestId('current-player-hidden-identity-warning')).toHaveTextContent(
+      /any selection secretly assigns lunatic/i,
+    );
+    fireEvent.click(screen.getByRole('button', { name: `Hand device to ${reservedId}` }));
+    expect(screen.getByTestId('private-draft-handoff')).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Force Lunatic draft' })).not.toBeInTheDocument();
+    expect(screen.queryByText(/lunatic/i)).not.toBeInTheDocument();
+    act(() => privateDraftChoose?.(offer.offeredCharacterIds[0]));
+    expect(onDraftChange.mock.lastCall?.[0].entries).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          playerId: reservedId,
+          actualCharacterId: 'lunatic',
+          apparentCharacterId: offer.offeredCharacterIds[0],
+        }),
+      ]),
+    );
+    expect(screen.getByTestId('private-draft-confirmation')).toBeVisible();
+    expect(screen.queryByText(/lunatic/i)).not.toBeInTheDocument();
   });
 
   it('shows the Storyteller warning for a production-generated Marionette roll', () => {
@@ -550,6 +607,9 @@ describe('CharacterDraftDialog', () => {
       expect(within(warning).getByRole('img', { name })).toBeVisible();
       expect(warning).toHaveTextContent(
         new RegExp(`any selection secretly assigns ${hiddenId}`, 'i'),
+      );
+      expect(screen.queryByRole('button', { name: 'Force Lunatic draft' }) !== null).toBe(
+        hiddenId === 'lunatic',
       );
     },
   );

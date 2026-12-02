@@ -7,6 +7,7 @@ import { CharacterDraftDialog } from '@/components/Drafting/CharacterDraftDialog
 import { toDraftCharacters } from '@/utils/drafting/draftSession.ts';
 import {
   createGameCharacterDraft,
+  resolveGameCharacterDraft,
   selectGameCharacterDraftPlayer,
 } from '@/utils/drafting/gameCharacterDraft.ts';
 
@@ -140,6 +141,7 @@ export const PerRollMultipliers: Story = {
         presentationMode: 'secret-two-types' as const,
         scriptCharacters: toDraftCharacters(args.scriptCharacters),
       };
+
       return selectGameCharacterDraftPlayer(
         createGameCharacterDraft(args.playerIds, config, () => 0.5),
         config,
@@ -170,5 +172,71 @@ export const PerRollMultipliers: Story = {
     );
     await userEvent.click(screen.getByTestId('draft-player-p2'));
     await expect(control()).toHaveTextContent('1x');
+  },
+};
+
+/** The Storyteller can replace an optional Lunatic with an all-fake-Demon private offer. */
+export const ForcedLunaticDraft: Story = {
+  args: {
+    playerIds: Array.from({ length: 12 }, (_, index) => `p${index + 1}`),
+    playerNames: Object.fromEntries(
+      Array.from({ length: 12 }, (_, index) => [`p${index + 1}`, `Player ${index + 1}`]),
+    ),
+    scriptCharacters: allCharacters.filter(
+      (character) =>
+        (character.edition === 'tb' && character.type === 'Townsfolk') ||
+        ['lunatic', 'imp', 'pukka', 'po', 'legion'].includes(character.id),
+    ),
+  },
+  render: function StatefulDraft(args) {
+    const [draft, setDraft] = useState(() => {
+      const config = {
+        playerCount: args.playerIds.length,
+        setupMode: 'legion' as const,
+        presentationMode: 'secret-two-types' as const,
+        scriptCharacters: toDraftCharacters(args.scriptCharacters),
+      };
+      let state = createGameCharacterDraft(args.playerIds, config, () => 0.37);
+      const firstGood = args.playerIds.find(
+        (id) => state.plannedCharacterTypes?.[id]?.[0] !== 'Demon',
+      )!;
+      state = selectGameCharacterDraftPlayer(state, config, firstGood, () => 0.37);
+      state = resolveGameCharacterDraft(
+        state,
+        config,
+        state.entries[0].offer.offeredCharacterIds[0],
+        'choice',
+        () => 0.37,
+      );
+      const nextGood = args.playerIds.find(
+        (id) => id !== firstGood && state.plannedCharacterTypes?.[id]?.[0] !== 'Demon',
+      )!;
+      return selectGameCharacterDraftPlayer(state, config, nextGood, () => 0);
+    });
+    return <CharacterDraftDialog {...args} draftState={draft} onDraftChange={setDraft} />;
+  },
+  play: async ({ canvasElement }) => {
+    const screen = within(canvasElement.ownerDocument.body);
+    await expect(screen.getByTestId('current-player-hidden-identity-warning')).toHaveTextContent(
+      /choosing one of these fake characters secretly assigns lunatic/i,
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Force Lunatic draft' }));
+    await expect(screen.getByTestId('current-player-hidden-identity-warning')).toHaveTextContent(
+      /any selection secretly assigns lunatic/i,
+    );
+    await userEvent.click(screen.getByRole('button', { name: /hand device to/i }));
+    await expect(
+      screen.queryByTestId('current-player-hidden-identity-warning'),
+    ).not.toBeInTheDocument();
+    await expect(
+      screen.queryByRole('button', { name: 'Force Lunatic draft' }),
+    ).not.toBeInTheDocument();
+    await userEvent.click(screen.getByTestId('draft-roll-options'));
+    await expect(await screen.findByTestId('draft-choice-0', {}, { timeout: 5000 })).toBeVisible();
+    for (let index = 0; index < 3; index += 1) {
+      await expect(screen.getByTestId(`draft-choice-${index}`)).toHaveTextContent(
+        /select (imp|pukka|po|legion)/i,
+      );
+    }
   },
 };

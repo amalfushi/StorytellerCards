@@ -116,7 +116,14 @@ export function maskDraftOfferIdentities(
     ...offer.offeredCharacterIds,
     ...(offer.mulliganCharacterId ? [offer.mulliganCharacterId] : []),
   ];
-  const excludedIds = new Set([...committedCharacterIds, ...actualIds]);
+  const forcedHiddenCharacterId =
+    config.legionGoodOutsiderChance === undefined
+      ? offer.offeredCharacterIds.find((characterId) => falseIdentityTypes(characterId) !== null)
+      : undefined;
+  const excludedIds = new Set([
+    ...committedCharacterIds,
+    ...(forcedHiddenCharacterId ? [forcedHiddenCharacterId] : actualIds),
+  ]);
   const committedIds = new Set(committedCharacterIds);
   const usedVisibleIds = new Set<string>();
   const mapping: Record<string, string> = {};
@@ -144,16 +151,23 @@ export function maskDraftOfferIdentities(
     mapping[falseIdentityId] = actualCharacterId;
     return falseIdentityId;
   };
-  const forcedHiddenCharacterId = offer.offeredCharacterIds.find(
-    (characterId) => falseIdentityTypes(characterId) !== null,
-  );
   // Legion's optional Outsider is one choice, not a reserved all-fake turn.
-  if (forcedHiddenCharacterId && config.legionGoodOutsiderChance === undefined) {
+  if (forcedHiddenCharacterId) {
+    const identityCount =
+      forcedHiddenCharacterId === 'lunatic'
+        ? new Set(
+            config.scriptCharacters
+              .filter((character) => character.type === CharacterType.Demon)
+              .map((character) => character.id),
+          ).size
+        : actualIds.length;
+    const offeredIds = offer.offeredCharacterIds.slice(0, Math.max(1, identityCount));
     return {
-      offeredCharacterIds: offer.offeredCharacterIds.map(() =>
-        toVisibleId(forcedHiddenCharacterId),
-      ),
-      mulliganCharacterId: offer.mulliganCharacterId ? toVisibleId(forcedHiddenCharacterId) : null,
+      offeredCharacterIds: offeredIds.map(() => toVisibleId(forcedHiddenCharacterId)),
+      mulliganCharacterId:
+        offer.mulliganCharacterId && identityCount > offeredIds.length
+          ? toVisibleId(forcedHiddenCharacterId)
+          : null,
       rolledCharacterTypes: [...offer.rolledCharacterTypes],
       legalCandidateCount,
       actualCharacterIdsByOfferedId: mapping,
@@ -1117,8 +1131,8 @@ export function selectGameCharacterDraftPlayer(
     cachedEntry &&
     stateWithPlans.setupMode === DraftSetupMode.Standard &&
     hasRolledNonLegionEvil(stateWithPlans, config) &&
-    [...cachedEntry.offer.offeredCharacterIds, cachedEntry.offer.mulliganCharacterId].includes(
-      'legion',
+    [...cachedEntry.offer.offeredCharacterIds, cachedEntry.offer.mulliganCharacterId].some(
+      (id) => id === 'legion' && actualCharacterIdForOffer(cachedEntry, id) === 'legion',
     );
   if (cachedEntry && !cachedLegionIsStale) {
     return stateWithPlans.activePlayerId === playerId
@@ -1256,6 +1270,71 @@ export function resolveGameCharacterDraft(
     resolvedConfig,
     random,
   );
+}
+
+export function forceGameCharacterDraftLunaticOffer(
+  state: CharacterDraftState,
+  config: DraftSessionConfig,
+  random: DraftRandomSource = Math.random,
+): CharacterDraftState {
+  const currentEntry = state.entries.find((entry) => entry.playerId === state.activePlayerId);
+  if (state.status !== 'drafting' || !currentEntry || currentEntry.actualCharacterId) {
+    throw new Error('The game draft does not have an unresolved active player.');
+  }
+  const hasLunaticOffer = [
+    ...currentEntry.offer.offeredCharacterIds,
+    ...(currentEntry.offer.mulliganCharacterId ? [currentEntry.offer.mulliganCharacterId] : []),
+  ].some((id) => actualCharacterIdForOffer(currentEntry, id) === 'lunatic');
+  const hasLunaticReservation = getHiddenOutsiderRolls(state).some(
+    (roll) => roll.playerId === currentEntry.playerId && roll.characterId === 'lunatic',
+  );
+  if (!hasLunaticOffer && !hasLunaticReservation) {
+    throw new Error('This player does not have a secretly rolled Lunatic.');
+  }
+  const playerConfig = configForDraftPlayer(state, config, currentEntry.playerId);
+  if (
+    !hasLegalDraftCompletion({
+      playerCount: config.playerCount,
+      scriptCharacters: config.scriptCharacters,
+      setupMode: state.setupMode,
+      baseCounts: state.baseCounts,
+      variableModifierValues: state.variableModifierValues,
+      characterCopyTargets: state.characterCopyTargets,
+      committedCharacterIds: [
+        ...committedCharacterIds(state),
+        'lunatic',
+        ...(playerConfig.reservedCharacterIds ?? []),
+      ],
+    })
+  ) {
+    throw new Error('Lunatic no longer leaves a legal completion for this player.');
+  }
+  const demonCount = new Set(
+    config.scriptCharacters
+      .filter((character) => character.type === CharacterType.Demon)
+      .map((character) => character.id),
+  ).size;
+  if (demonCount === 0) {
+    throw new Error('Cannot safely draft lunatic: the script has no Demon false identity.');
+  }
+  const offer = maskDraftOfferIdentities(
+    {
+      offeredCharacterIds: Array.from({ length: Math.min(3, demonCount) }, () => 'lunatic'),
+      mulliganCharacterId: demonCount > 3 ? 'lunatic' : null,
+      rolledCharacterTypes: currentEntry.offer.rolledCharacterTypes,
+    },
+    1,
+    playerConfig,
+    committedCharacterIds(state),
+    random,
+  );
+  return {
+    ...state,
+    entries: state.entries.map((entry) => (entry === currentEntry ? { ...entry, offer } : entry)),
+    legionEliminated: state.legionEliminated || offerShowsNonLegionEvil(offer, config),
+    blockedReason: undefined,
+    revision: state.revision + 1,
+  };
 }
 
 export function regenerateGameCharacterDraftOffer(

@@ -64,7 +64,8 @@
 - Storyteller-only Townsfolk / Outsider / Minion / Demon multipliers support 0.5x, 1x, 2x, and 3x, preserve legal completions and reserved hidden characters, and reset after rolling. Legion defaults to 3x Townsfolk.
 - Seeded eight-player checks keep Lunatic near the expected one-in-four game frequency for one Outsider slot on a four-Outsider script; navigation does not reroll that reservation. No arbitrary Lunatic probability reduction was applied.
 - Reserved hidden characters take priority over the early Legion decision, so the M46 script cannot block its reserved Lunatic turn.
-- Validation: 4416 UI unit tests passing, 3 skipped; seven drafting Storybook browser tests passing; API unit and roundtrip suites passing; the private handoff / mulligan / reload / final assignment Playwright scenario passing with a persisted non-default distribution; TypeScript, targeted ESLint, and formatting checks passing.
+- Storytellers can explicitly force a secretly rolled Lunatic offer into up to three distinct fake Demons from the script. Every choice and any fourth-Demon mulligan secretly assign Lunatic, including optional Legion offers. One- and two-Demon scripts use every available distinct Demon without blocking. Saved offers survive reload and player navigation, including fake Legion identities; the force control and hidden-role warning never enter the private handoff.
+- Validation: 4425 UI unit tests passing, 3 skipped; 236 Storybook browser tests passing, including the forced Lunatic interaction; API unit and roundtrip suites passing from the count-override batch; the private handoff / mulligan / reload / final assignment Playwright scenario passing with a persisted non-default distribution, plus the phone-width forced Lunatic / reload / fake-Demon mulligan scenario; TypeScript, targeted ESLint, and formatting checks passing.
 
 ## Key Design Decisions
 
