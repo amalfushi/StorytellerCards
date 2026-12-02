@@ -1,13 +1,13 @@
 {
   "statements": {
     "total": 7241,
-    "covered": 6018,
-    "pct": 83.11
+    "covered": 6017,
+    "pct": 83.1
   },
   "branches": {
     "total": 5835,
-    "covered": 4442,
-    "pct": 76.13
+    "covered": 4443,
+    "pct": 76.14
   },
   "functions": {
     "total": 1980,
@@ -16,7 +16,7 @@
   },
   "lines": {
     "total": 7241,
-    "covered": 6018,
-    "pct": 83.11
+    "covered": 6017,
+    "pct": 83.1
   }
 }
