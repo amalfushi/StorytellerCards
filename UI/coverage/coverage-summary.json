@@ -1,8 +1,8 @@
 {
   "statements": {
     "total": 7271,
-    "covered": 6047,
-    "pct": 83.17
+    "covered": 6048,
+    "pct": 83.18
   },
   "branches": {
     "total": 5874,
@@ -16,7 +16,7 @@
   },
   "lines": {
     "total": 7271,
-    "covered": 6047,
-    "pct": 83.17
+    "covered": 6048,
+    "pct": 83.18
   }
 }
