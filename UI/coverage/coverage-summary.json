@@ -1,22 +1,22 @@
 {
   "statements": {
-    "total": 7241,
-    "covered": 6017,
-    "pct": 83.1
+    "total": 7271,
+    "covered": 6047,
+    "pct": 83.17
   },
   "branches": {
-    "total": 5835,
-    "covered": 4443,
-    "pct": 76.14
+    "total": 5874,
+    "covered": 4480,
+    "pct": 76.27
   },
   "functions": {
-    "total": 1980,
-    "covered": 1589,
-    "pct": 80.25
+    "total": 1990,
+    "covered": 1599,
+    "pct": 80.35
   },
   "lines": {
-    "total": 7241,
-    "covered": 6017,
-    "pct": 83.1
+    "total": 7271,
+    "covered": 6047,
+    "pct": 83.17
   }
 }
