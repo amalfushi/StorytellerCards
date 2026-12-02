@@ -46,13 +46,7 @@ import {
   createGameCharacterDraft,
   maskDraftOfferIdentities,
 } from '@/utils/drafting/gameCharacterDraft.ts';
-import type {
-  CharacterDef,
-  CharacterDraftState,
-  CharacterType,
-  Edition,
-  Script,
-} from '@/types/index.ts';
+import type { CharacterDef, CharacterDraftState, Edition, Script } from '@/types/index.ts';
 
 const BUILT_IN_SCRIPT_EDITIONS: readonly {
   id: Edition;
@@ -238,25 +232,9 @@ export function CharacterDraftSimulatorPage() {
       return;
     }
 
-    const apparentTypes =
-      hiddenCharacter.id === 'lunatic'
-        ? new Set<CharacterType>(['Demon'])
-        : hiddenCharacter.id === 'drunk'
-          ? new Set<CharacterType>(['Townsfolk'])
-          : new Set<CharacterType>(['Townsfolk', 'Outsider']);
-    const supportingCandidates = initialSession.legalCandidateIds.filter((characterId) => {
-      if (characterId === hiddenCharacter.id) return false;
-      const character = characterMap.get(characterId);
-      const identity = getCharacterDraftRule(characterId)?.identity ?? DraftIdentityKind.Actual;
-      return (
-        character !== undefined &&
-        !apparentTypes.has(character.type) &&
-        !FALSE_IDENTITY_KINDS.has(identity)
-      );
-    });
     const forcedActualOffer: DraftOffer = {
-      offeredCharacterIds: [hiddenCharacter.id, ...supportingCandidates.slice(0, 2)],
-      mulliganCharacterId: supportingCandidates[2] ?? null,
+      offeredCharacterIds: Array.from({ length: 3 }, () => hiddenCharacter.id),
+      mulliganCharacterId: hiddenCharacter.id,
       rolledCharacterTypes: [],
     };
     const forcedVisibleOffer = maskDraftOfferIdentities(
