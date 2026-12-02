@@ -7,6 +7,7 @@ import { CharacterDraftDialog } from '@/components/Drafting/CharacterDraftDialog
 import { toDraftCharacters } from '@/utils/drafting/draftSession.ts';
 import {
   createGameCharacterDraft,
+  getHiddenOutsiderRolls,
   resolveGameCharacterDraft,
   selectGameCharacterDraftPlayer,
 } from '@/utils/drafting/gameCharacterDraft.ts';
@@ -238,5 +239,33 @@ export const ForcedLunaticDraft: Story = {
         /select (imp|pukka|po|legion)/i,
       );
     }
+  },
+};
+
+/** A Standard two-type pre-roll stays mixed until the Storyteller explicitly forces Lunatic. */
+export const StandardForcedLunaticDraft: Story = {
+  ...ForcedLunaticDraft,
+  args: {
+    ...ForcedLunaticDraft.args,
+    playerIds: Array.from({ length: 8 }, (_, index) => `p${index + 1}`),
+    scriptCharacters: allCharacters.filter(
+      (character) =>
+        (character.edition === 'tb' && character.type === 'Townsfolk') ||
+        ['lunatic', 'poisoner', 'imp', 'pukka', 'po', 'legion'].includes(character.id),
+    ),
+  },
+  render: function StatefulDraft(args) {
+    const [draft, setDraft] = useState(() => {
+      const config = {
+        playerCount: args.playerIds.length,
+        setupMode: 'standard' as const,
+        presentationMode: 'secret-two-types' as const,
+        scriptCharacters: toDraftCharacters(args.scriptCharacters),
+      };
+      const state = createGameCharacterDraft(args.playerIds, config, () => 0.37);
+      const reservedId = getHiddenOutsiderRolls(state)[0].playerId;
+      return selectGameCharacterDraftPlayer(state, config, reservedId, () => 0.37);
+    });
+    return <CharacterDraftDialog {...args} draftState={draft} onDraftChange={setDraft} />;
   },
 };

@@ -117,8 +117,12 @@ export function maskDraftOfferIdentities(
     ...(offer.mulliganCharacterId ? [offer.mulliganCharacterId] : []),
   ];
   const forcedHiddenCharacterId =
-    config.legionGoodOutsiderChance === undefined
-      ? offer.offeredCharacterIds.find((characterId) => falseIdentityTypes(characterId) !== null)
+    config.legionGoodOutsiderChance === undefined || actualIds.every((id) => id === 'lunatic')
+      ? offer.offeredCharacterIds.find(
+          (characterId) =>
+            falseIdentityTypes(characterId) !== null &&
+            (characterId !== 'lunatic' || actualIds.every((id) => id === 'lunatic')),
+        )
       : undefined;
   const excludedIds = new Set([
     ...committedCharacterIds,
@@ -133,14 +137,25 @@ export function maskDraftOfferIdentities(
       usedVisibleIds.add(actualCharacterId);
       return actualCharacterId;
     }
-    const falseIdentityId = pickFalseIdentity(
-      actualCharacterId,
-      config.scriptCharacters,
-      excludedIds,
-      committedIds,
-      usedVisibleIds,
-      random,
-    );
+    const falseIdentityId =
+      pickFalseIdentity(
+        actualCharacterId,
+        config.scriptCharacters,
+        excludedIds,
+        committedIds,
+        usedVisibleIds,
+        random,
+      ) ??
+      (actualCharacterId === 'lunatic'
+        ? pickFalseIdentity(
+            actualCharacterId,
+            config.scriptCharacters,
+            new Set([...committedIds, ...usedVisibleIds]),
+            committedIds,
+            usedVisibleIds,
+            random,
+          )
+        : null);
     if (!falseIdentityId) {
       throw new Error(
         `Cannot safely draft ${actualCharacterId}: the script has no unused valid false identity.`,
@@ -151,7 +166,7 @@ export function maskDraftOfferIdentities(
     mapping[falseIdentityId] = actualCharacterId;
     return falseIdentityId;
   };
-  // Legion's optional Outsider is one choice, not a reserved all-fake turn.
+  // Ordinary Lunatic offers stay mixed; only an explicit all-Lunatic offer is all-fake.
   if (forcedHiddenCharacterId) {
     const identityCount =
       forcedHiddenCharacterId === 'lunatic'
@@ -174,9 +189,15 @@ export function maskDraftOfferIdentities(
     };
   }
 
+  const lunaticIdentityId = actualIds.includes('lunatic') ? toVisibleId('lunatic') : undefined;
+  // A Demon used as the decoy cannot also be a real choice in the same offer.
+  const visibleIds = actualIds
+    .filter((id) => id !== lunaticIdentityId)
+    .map((id) => (id === 'lunatic' ? lunaticIdentityId! : toVisibleId(id)));
+  const optionCount = Math.min(offer.offeredCharacterIds.length, visibleIds.length);
   return {
-    offeredCharacterIds: offer.offeredCharacterIds.map(toVisibleId),
-    mulliganCharacterId: offer.mulliganCharacterId ? toVisibleId(offer.mulliganCharacterId) : null,
+    offeredCharacterIds: visibleIds.slice(0, optionCount),
+    mulliganCharacterId: visibleIds[optionCount] ?? null,
     rolledCharacterTypes: [...offer.rolledCharacterTypes],
     legalCandidateCount,
     actualCharacterIdsByOfferedId: Object.keys(mapping).length > 0 ? mapping : undefined,

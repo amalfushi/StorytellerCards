@@ -476,7 +476,14 @@ describe('CharacterDraftDialog', () => {
     };
     const { rerender } = render(<CharacterDraftDialog {...props} draftState={active} />);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Force Lunatic draft' }));
+    const warning = screen.getByTestId('current-player-hidden-identity-warning');
+    expect(warning).toHaveTextContent(
+      /choosing one of these fake characters secretly assigns lunatic/i,
+    );
+    expect(Object.values(active.entries[0].offer.actualCharacterIdsByOfferedId ?? {})).toEqual([
+      'lunatic',
+    ]);
+    fireEvent.click(within(warning).getByRole('button', { name: 'Force Lunatic draft' }));
     const forced = onDraftChange.mock.calls[0][0] as CharacterDraftState;
     const offer = forced.entries.find(({ playerId }) => playerId === reservedId)!.offer;
     expect(offer.offeredCharacterIds).toHaveLength(3);
@@ -606,7 +613,10 @@ describe('CharacterDraftDialog', () => {
       const warning = screen.getByTestId('current-player-hidden-identity-warning');
       expect(within(warning).getByRole('img', { name })).toBeVisible();
       expect(warning).toHaveTextContent(
-        new RegExp(`any selection secretly assigns ${hiddenId}`, 'i'),
+        new RegExp(
+          `${hiddenId === 'lunatic' ? 'choosing one of these fake characters' : 'any selection'} secretly assigns ${hiddenId}`,
+          'i',
+        ),
       );
       expect(screen.queryByRole('button', { name: 'Force Lunatic draft' }) !== null).toBe(
         hiddenId === 'lunatic',

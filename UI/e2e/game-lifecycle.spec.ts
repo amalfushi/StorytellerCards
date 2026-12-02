@@ -350,7 +350,17 @@ test.describe('Game Lifecycle', () => {
       (roll: { characterId: string }) => roll.characterId === 'lunatic',
     ).playerId;
     await page.getByTestId(`draft-player-${lunaticPlayerId}`).click();
-    await page.getByRole('button', { name: 'Force Lunatic draft' }).click();
+    const warning = page.getByTestId('current-player-hidden-identity-warning');
+    await expect(warning).toContainText(
+      /choosing one of these fake characters secretly assigns lunatic/i,
+    );
+    const normal = await readGame(page, gameId);
+    const normalOffer = normal.characterDraft.entries.find(
+      (entry: { playerId: string }) => entry.playerId === lunaticPlayerId,
+    ).offer;
+    expect(Object.values(normalOffer.actualCharacterIdsByOfferedId)).toEqual(['lunatic']);
+    expect(normalOffer.offeredCharacterIds).toHaveLength(3);
+    await warning.getByRole('button', { name: 'Force Lunatic draft' }).click();
     const forced = await readGame(page, gameId);
     const forcedOffer = forced.characterDraft.entries.find(
       (entry: { playerId: string }) => entry.playerId === lunaticPlayerId,
@@ -361,6 +371,9 @@ test.describe('Game Lifecycle', () => {
     );
     expect(new Set(Object.values(forcedOffer.actualCharacterIdsByOfferedId))).toEqual(
       new Set(['lunatic']),
+    );
+    expect(forced.characterDraft.outsiderCharacterRolls).toEqual(
+      initial.characterDraft.outsiderCharacterRolls,
     );
 
     await page.reload();

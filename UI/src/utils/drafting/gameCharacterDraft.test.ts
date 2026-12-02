@@ -430,6 +430,80 @@ describe('gameCharacterDraft', () => {
     expect(resolved.entries[0].actualCharacterId).toBe('lunatic');
   });
 
+  it('keeps a normal Standard Lunatic pre-roll mixed until the Storyteller explicitly forces it', () => {
+    const rollConfig = lastWordsConfig();
+    const created = createDraftWithHiddenOutsider(rollConfig, 'lunatic');
+    const reservedId = getHiddenOutsiderRolls(created).find(
+      ({ characterId }) => characterId === 'lunatic',
+    )!.playerId;
+    const selected = selectGameCharacterDraftPlayer(
+      created,
+      rollConfig,
+      reservedId,
+      seededRandom(42),
+    );
+    const offer = selected.entries.find(({ playerId }) => playerId === reservedId)!.offer;
+    expect(offer.offeredCharacterIds).toHaveLength(3);
+    const mapping = offer.actualCharacterIdsByOfferedId ?? {};
+    expect(Object.values(mapping)).toEqual(['lunatic']);
+    const ordinaryChoice = offer.offeredCharacterIds.find((id) => !mapping[id]);
+    expect(ordinaryChoice).toBeDefined();
+    const ordinaryPick = resolveGameCharacterDraft(
+      selected,
+      rollConfig,
+      ordinaryChoice!,
+      'choice',
+      seededRandom(43),
+    );
+    expect(ordinaryPick.entries[0].actualCharacterId).toBe(ordinaryChoice);
+    expect(ordinaryPick.outsiderCharacterRolls).toEqual(created.outsiderCharacterRolls);
+
+    const otherPlayerId = created.playerOrder.find((id) => id !== reservedId)!;
+    const navigated = selectGameCharacterDraftPlayer(
+      selected,
+      rollConfig,
+      otherPlayerId,
+      seededRandom(43),
+    );
+    const restored = upgradeLegacyGameCharacterDraft(
+      JSON.parse(JSON.stringify(navigated)),
+      rollConfig,
+      seededRandom(44),
+    );
+    const returned = selectGameCharacterDraftPlayer(
+      restored,
+      rollConfig,
+      reservedId,
+      seededRandom(45),
+    );
+    expect(returned.entries.find(({ playerId }) => playerId === reservedId)!.offer).toEqual(offer);
+    const forced = forceGameCharacterDraftLunaticOffer(returned, rollConfig, seededRandom(46));
+    const forcedOffer = forced.entries.find(({ playerId }) => playerId === reservedId)!.offer;
+    expect(forcedOffer.offeredCharacterIds).toHaveLength(3);
+    expect(Object.values(forcedOffer.actualCharacterIdsByOfferedId ?? {})).toHaveLength(4);
+    expect(new Set(Object.values(forcedOffer.actualCharacterIdsByOfferedId ?? {}))).toEqual(
+      new Set(['lunatic']),
+    );
+    expect(forced.outsiderCharacterRolls).toEqual(created.outsiderCharacterRolls);
+  });
+
+  it('keeps the fixed hidden-role bag when regenerating ordinary offers with an Outsider nudge', () => {
+    const rollConfig = lastWordsConfig();
+    const players = Array.from({ length: 8 }, (_, index) => `p${index + 1}`);
+    let state = createGameCharacterDraft(players, rollConfig, () => 0);
+    expect(getHiddenOutsiderRolls(state)).toEqual([]);
+    state = selectGameCharacterDraftPlayer(state, rollConfig, 'p1', seededRandom(42));
+    const next = regenerateGameCharacterDraftOffer(
+      state,
+      { ...rollConfig, typeMultipliers: { Outsider: 3 } },
+      seededRandom(43),
+    );
+    expect(next.outsiderCharacterRolls).toEqual(state.outsiderCharacterRolls);
+    expect(Object.values(next.entries[0].offer.actualCharacterIdsByOfferedId ?? {})).not.toContain(
+      'lunatic',
+    );
+  });
+
   it('gives the last player all three legal Demons on the actual M46 script', () => {
     const config = lastWordsConfig();
     const players = Array.from({ length: 8 }, (_, index) => `p${index + 1}`);
@@ -880,7 +954,7 @@ describe('gameCharacterDraft', () => {
   });
 
   it.each([['drunk'], ['lunatic']] as const)(
-    'forces a rolled %s into the reserved Outsider illusion offer',
+    'includes a rolled %s in the reserved Outsider offer',
     (hiddenId) => {
       const rollConfig = outsiderHiddenRollConfig();
       const created = createDraftWithHiddenOutsider(rollConfig, hiddenId);
@@ -897,8 +971,9 @@ describe('gameCharacterDraft', () => {
       ].filter((characterId): characterId is string => characterId !== null);
 
       expect(visibleIds).toHaveLength(4);
-      expect(entry?.offer.actualCharacterIdsByOfferedId).toEqual(
-        Object.fromEntries(visibleIds.map((characterId) => [characterId, hiddenId])),
+      const mapping = entry?.offer.actualCharacterIdsByOfferedId ?? {};
+      expect(Object.values(mapping)).toEqual(
+        Array.from({ length: hiddenId === 'lunatic' ? 1 : 4 }, () => hiddenId),
       );
     },
   );
@@ -1086,12 +1161,7 @@ describe('gameCharacterDraft', () => {
     expect(selected.status).toBe('drafting');
     expect(selected.outsiderHiddenRoll).toEqual(state.outsiderHiddenRoll);
     expect(selected.plannedCharacterTypes?.p4?.[0]).toBe(CharacterType.Outsider);
-    expect(Object.values(entry?.offer.actualCharacterIdsByOfferedId ?? {})).toEqual([
-      'lunatic',
-      'lunatic',
-      'lunatic',
-      'lunatic',
-    ]);
+    expect(Object.values(entry?.offer.actualCharacterIdsByOfferedId ?? {})).toEqual(['lunatic']);
   });
 
   it('forces a rolled Marionette into the reserved player illusion offer', () => {
@@ -1937,7 +2007,6 @@ describe('gameCharacterDraft', () => {
 
   it.each([
     ['marionette', [CharacterType.Townsfolk, CharacterType.Outsider], ['drunk', 'lunatic']],
-    ['lunatic', [CharacterType.Demon], []],
     ['drunk', [CharacterType.Townsfolk], ['lunatic']],
   ] as const)(
     'turns an offered %s into a type-constrained illusion draft',
@@ -2048,29 +2117,45 @@ describe('gameCharacterDraft', () => {
     expect(offer.actualCharacterIdsByOfferedId?.chef).toBe('drunk');
   });
 
-  it('blocks rather than exposing a hidden role when no false identity exists', () => {
-    const unsafeLunaticConfig: DraftSessionConfig = {
-      playerCount: 5,
-      setupMode: DraftSetupMode.Standard,
-      scriptCharacters: [
-        { id: 'chef', type: CharacterType.Townsfolk },
-        { id: 'lunatic', type: CharacterType.Outsider },
-        { id: 'recluse', type: CharacterType.Outsider },
-        { id: 'baron', type: CharacterType.Minion },
-        { id: 'imp', type: CharacterType.Demon },
-      ],
-    };
-
-    const created = createGameCharacterDraft(['p1', 'p2', 'p3', 'p4', 'p5'], unsafeLunaticConfig);
-    const states = Array.from({ length: 20 }, (_, index) =>
-      selectGameCharacterDraftPlayer(created, unsafeLunaticConfig, 'p1', () => index / 20),
+  it('keeps a mixed Lunatic offer safe when its only Demon is also a real candidate', () => {
+    const offer = maskDraftOfferIdentities(
+      {
+        offeredCharacterIds: ['chef', 'imp', 'lunatic'],
+        mulliganCharacterId: 'recluse',
+        rolledCharacterTypes: [CharacterType.Outsider, CharacterType.Demon],
+      },
+      4,
+      {
+        ...config,
+        scriptCharacters: [
+          { id: 'chef', type: CharacterType.Townsfolk },
+          { id: 'lunatic', type: CharacterType.Outsider },
+          { id: 'recluse', type: CharacterType.Outsider },
+          { id: 'imp', type: CharacterType.Demon },
+        ],
+      },
+      [],
+      () => 0,
     );
-    const blocked = states.find((state) =>
-      state.blockedReason?.includes('no unused valid false identity'),
-    );
+    expect(offer.offeredCharacterIds).toEqual(['chef', 'imp', 'recluse']);
+    expect(offer.mulliganCharacterId).toBeNull();
+    expect(offer.actualCharacterIdsByOfferedId).toEqual({ imp: 'lunatic' });
+  });
 
-    expect(blocked?.status).toBe('blocked');
-    expect(blocked?.entries).toEqual([]);
+  it('refuses to expose a Lunatic when the script has no Demon false identity', () => {
+    expect(() =>
+      maskDraftOfferIdentities(
+        {
+          offeredCharacterIds: ['lunatic'],
+          mulliganCharacterId: null,
+          rolledCharacterTypes: [CharacterType.Outsider],
+        },
+        1,
+        { ...config, scriptCharacters: [{ id: 'lunatic', type: CharacterType.Outsider }] },
+        [],
+        () => 0,
+      ),
+    ).toThrow('Cannot safely draft lunatic');
   });
 
   it('does not reuse one false identity for two characters in the same offer', () => {
@@ -2151,7 +2236,7 @@ describe('gameCharacterDraft', () => {
     ).toBe(true);
   });
 
-  it('keeps hidden reservations forced when multipliers regenerate an offer', () => {
+  it('keeps the secretly rolled Lunatic option when multipliers regenerate an offer', () => {
     const rollConfig = outsiderHiddenRollConfig(8);
     let state = createDraftWithHiddenOutsider(rollConfig, 'lunatic');
     const reservedId = getHiddenOutsiderRolls(state).find(
@@ -2398,6 +2483,9 @@ describe('gameCharacterDraft', () => {
     const forced = forceGameCharacterDraftLunaticOffer(state, legionConfig, seededRandom(43));
     const forcedOffer = forced.entries.find(({ playerId }) => playerId === secondGood)!.offer;
     expect(forcedOffer.offeredCharacterIds).toHaveLength(3);
+    expect(
+      new Set([...forcedOffer.offeredCharacterIds, forcedOffer.mulliganCharacterId]).size,
+    ).toBe(4);
     expect(new Set(Object.values(forcedOffer.actualCharacterIdsByOfferedId ?? {}))).toEqual(
       new Set(['lunatic']),
     );
