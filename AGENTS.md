@@ -28,7 +28,7 @@ The app manages a hierarchy: **Sessions** (containers) → **Games** → **Playe
 | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------ |
 | UI           | React 19 + TypeScript + Vite 6 + MUI Core (free tier)                                                                                            |
 | State        | React Context + `useReducer` + `localStorage` (primary), Go API (secondary sync)                                                                 |
-| Testing      | Vitest (4427 passing tests + 3 skipped across 101 discovered files), Storybook 8 (237 stories with `play()` interaction tests), Playwright E2E (3 spec files) |
+| Testing      | Vitest (4434 passing tests + 3 skipped across 101 discovered files), Storybook 8 (237 stories with `play()` interaction tests), Playwright E2E (3 spec files) |
 | Code Quality | ESLint 9 flat config + Prettier + Husky (pre-commit lint, pre-push tests + coverage)                                                             |
 | API          | Go + Chi router, JSON file storage, 90-day auto-cleanup                                                                                          |
 | PWA          | `manifest.json`, icons, mobile meta tags                                                                                                         |

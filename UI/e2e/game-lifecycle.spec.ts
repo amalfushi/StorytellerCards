@@ -303,7 +303,7 @@ test.describe('Game Lifecycle', () => {
     expect(startedGame.currentPhase).toBe('Night');
   });
 
-  test('persists a forced Lunatic offer and privately assigns its fake Demon mulligan', async ({
+  test('regenerates declined Lunatic offers and persists a forced Lunatic Demon mulligan', async ({
     page,
   }) => {
     await page.setViewportSize({ width: 430, height: 932 });
@@ -349,8 +349,47 @@ test.describe('Game Lifecycle', () => {
     const lunaticPlayerId = initial.characterDraft.outsiderCharacterRolls.find(
       (roll: { characterId: string }) => roll.characterId === 'lunatic',
     ).playerId;
-    await page.getByTestId(`draft-player-${lunaticPlayerId}`).click();
+    const firstPlayerId = initial.characterDraft.playerOrder.find(
+      (playerId: string) => playerId !== lunaticPlayerId,
+    );
+    await page.getByTestId(`draft-player-${firstPlayerId}`).click();
     const warning = page.getByTestId('current-player-hidden-identity-warning');
+    await expect(warning).not.toBeVisible();
+    await page.evaluate(() => {
+      let seed = 42;
+      Math.random = () => {
+        seed = (seed * 1664525 + 1013904223) >>> 0;
+        return seed / 4294967296;
+      };
+    });
+    const regenerateUntilLunatic = async () => {
+      for (let attempt = 0; attempt < 30 && !(await warning.isVisible()); attempt += 1) {
+        await page.getByRole('button', { name: 'Regenerate offer' }).click();
+      }
+    };
+    await regenerateUntilLunatic();
+    await expect(warning).toContainText(/secretly assigns lunatic/i);
+    const firstOfferState = await readGame(page, gameId);
+    const firstOffer = firstOfferState.characterDraft.entries.find(
+      (entry: { playerId: string }) => entry.playerId === firstPlayerId,
+    ).offer;
+    const ordinaryChoiceIndex = firstOffer.offeredCharacterIds.findIndex(
+      (id: string) => !firstOffer.actualCharacterIdsByOfferedId[id],
+    );
+    expect(ordinaryChoiceIndex).toBeGreaterThanOrEqual(0);
+    await page.getByRole('button', { name: /hand device to/i }).click();
+    await page.getByTestId('draft-roll-options').click();
+    await page.getByTestId(`draft-choice-${ordinaryChoiceIndex}`).click();
+    await page.getByRole('button', { name: /confirm and return to storyteller board/i }).click();
+    const declined = await readGame(page, gameId);
+    expect(
+      declined.characterDraft.entries.find(
+        (entry: { playerId: string }) => entry.playerId === firstPlayerId,
+      ).actualCharacterId,
+    ).toBe(firstOffer.offeredCharacterIds[ordinaryChoiceIndex]);
+    await page.getByTestId(`draft-player-${lunaticPlayerId}`).click();
+    await expect(warning).not.toBeVisible();
+    await regenerateUntilLunatic();
     await expect(warning).toContainText(
       /choosing one of these fake characters secretly assigns lunatic/i,
     );
@@ -373,7 +412,7 @@ test.describe('Game Lifecycle', () => {
       new Set(['lunatic']),
     );
     expect(forced.characterDraft.outsiderCharacterRolls).toEqual(
-      initial.characterDraft.outsiderCharacterRolls,
+      normal.characterDraft.outsiderCharacterRolls,
     );
 
     await page.reload();
