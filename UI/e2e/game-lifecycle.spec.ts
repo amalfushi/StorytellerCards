@@ -369,6 +369,24 @@ test.describe('Game Lifecycle', () => {
     };
     await regenerateUntilLunatic();
     await expect(warning).toContainText(/secretly assigns lunatic/i);
+    await expect(page.getByTestId(/^draft-player-hidden-warning-/)).toHaveCount(1);
+    for (let attempt = 0; attempt < 30 && (await warning.isVisible()); attempt += 1) {
+      await page.getByRole('button', { name: 'Regenerate offer' }).click();
+    }
+    await expect(warning).not.toBeVisible();
+    await expect(page.getByTestId(/^draft-player-hidden-warning-/)).toHaveCount(0);
+    await regenerateUntilLunatic();
+    await expect(warning).toContainText(/secretly assigns lunatic/i);
+    await page.getByTestId(`draft-player-${lunaticPlayerId}`).click();
+    await regenerateUntilLunatic();
+    await expect(warning).toContainText(/secretly assigns lunatic/i);
+    await expect(
+      page.getByTestId(`draft-player-hidden-warning-${firstPlayerId}`),
+    ).not.toBeVisible();
+    await expect(page.getByTestId(/^draft-player-hidden-warning-/)).toHaveCount(1);
+    await page.getByTestId(`draft-player-${firstPlayerId}`).click();
+    await regenerateUntilLunatic();
+    await expect(warning).toContainText(/secretly assigns lunatic/i);
     const firstOfferState = await readGame(page, gameId);
     const firstOffer = firstOfferState.characterDraft.entries.find(
       (entry: { playerId: string }) => entry.playerId === firstPlayerId,
@@ -387,6 +405,9 @@ test.describe('Game Lifecycle', () => {
         (entry: { playerId: string }) => entry.playerId === firstPlayerId,
       ).actualCharacterId,
     ).toBe(firstOffer.offeredCharacterIds[ordinaryChoiceIndex]);
+    await expect(
+      page.getByTestId(`draft-player-hidden-warning-${firstPlayerId}`),
+    ).not.toBeVisible();
     await page.getByTestId(`draft-player-${lunaticPlayerId}`).click();
     await expect(warning).not.toBeVisible();
     await regenerateUntilLunatic();
@@ -398,10 +419,18 @@ test.describe('Game Lifecycle', () => {
       (entry: { playerId: string }) => entry.playerId === lunaticPlayerId,
     ).offer;
     expect(Object.values(normalOffer.actualCharacterIdsByOfferedId)).toEqual(['lunatic']);
-    expect(normalOffer.offeredCharacterIds).toHaveLength(3);
-    await warning.getByRole('button', { name: 'Force Lunatic draft' }).click();
+    expect(normalOffer.offeredCharacterIds.length).toBeGreaterThan(0);
+    const forceDemons = page.getByRole('checkbox', { name: 'Force 3x Demons Rolled' });
+    await expect(forceDemons).not.toBeChecked();
+    await forceDemons.scrollIntoViewIfNeeded();
+    expect(await warning.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(
+      true,
+    );
+    await page.screenshot({ path: test.info().outputPath('lunatic-checkbox-off.png') });
+    await forceDemons.check();
+    await page.screenshot({ path: test.info().outputPath('lunatic-checkbox-on.png') });
     const forced = await readGame(page, gameId);
-    const forcedOffer = forced.characterDraft.entries.find(
+    let forcedOffer = forced.characterDraft.entries.find(
       (entry: { playerId: string }) => entry.playerId === lunaticPlayerId,
     ).offer;
     expect(forcedOffer.offeredCharacterIds).toHaveLength(3);
@@ -424,8 +453,21 @@ test.describe('Game Lifecycle', () => {
         (entry: { playerId: string }) => entry.playerId === lunaticPlayerId,
       ).offer,
     ).toEqual(forcedOffer);
+    await expect(forceDemons).toBeChecked();
+    await forceDemons.uncheck();
+    const unforced = await readGame(page, gameId);
+    expect(
+      unforced.characterDraft.entries.find(
+        (entry: { playerId: string }) => entry.playerId === lunaticPlayerId,
+      ).offer,
+    ).toEqual(normalOffer);
+    await forceDemons.check();
+    const forcedAgain = await readGame(page, gameId);
+    forcedOffer = forcedAgain.characterDraft.entries.find(
+      (entry: { playerId: string }) => entry.playerId === lunaticPlayerId,
+    ).offer;
     await page.getByRole('button', { name: /hand device to/i }).click();
-    await expect(page.getByRole('button', { name: 'Force Lunatic draft' })).not.toBeVisible();
+    await expect(forceDemons).not.toBeVisible();
     await expect(page.getByTestId('current-player-hidden-identity-warning')).not.toBeVisible();
     await page.getByTestId('draft-roll-options').click();
     for (let index = 0; index < 3; index += 1) {

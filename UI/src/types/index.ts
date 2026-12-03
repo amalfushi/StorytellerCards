@@ -377,6 +377,8 @@ export interface CharacterDraftOfferSnapshot {
   legalCandidateCount: number;
   /** Maps a player-facing false identity back to the secretly assigned character. */
   actualCharacterIdsByOfferedId?: Record<string, string>;
+  /** Original secret-type offer restored when the Storyteller unchecks Demon forcing. */
+  unforcedLunaticOffer?: CharacterDraftOfferSnapshot;
 }
 
 export interface CharacterDraftEntry {

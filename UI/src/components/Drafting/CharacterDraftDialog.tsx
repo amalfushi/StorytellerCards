@@ -10,11 +10,13 @@ import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Chip from '@mui/material/Chip';
+import Checkbox from '@mui/material/Checkbox';
 import Dialog from '@mui/material/Dialog';
 import DialogActions from '@mui/material/DialogActions';
 import DialogContent from '@mui/material/DialogContent';
 import DialogTitle from '@mui/material/DialogTitle';
 import FormControl from '@mui/material/FormControl';
+import FormControlLabel from '@mui/material/FormControlLabel';
 import InputLabel from '@mui/material/InputLabel';
 import MenuItem from '@mui/material/MenuItem';
 import Select from '@mui/material/Select';
@@ -42,12 +44,12 @@ import {
 import { DraftSetupMode, isProductionDraftSetupMode } from '@/utils/drafting/draftRules.ts';
 import {
   createGameCharacterDraft,
-  forceGameCharacterDraftLunaticOffer,
-  getHiddenOutsiderRolls,
+  getGameCharacterDraftHiddenCharacterRolls,
   getDraftExpectedCharacterCounts,
   regenerateGameCharacterDraftOffer,
   resolveGameCharacterDraft,
   selectGameCharacterDraftPlayer,
+  setGameCharacterDraftLunaticDemonsForced,
   upgradeLegacyGameCharacterDraft,
   updateGameCharacterDraftSetup,
 } from '@/utils/drafting/gameCharacterDraft.ts';
@@ -198,6 +200,9 @@ export function CharacterDraftDialog({
   const currentPlayerName = currentEntry
     ? (playerNames[currentEntry.playerId] ?? 'Unknown player')
     : '';
+  const hiddenCharacterRolls = draftState
+    ? getGameCharacterDraftHiddenCharacterRolls(draftState)
+    : [];
   const rollMultipliers =
     (currentEntry && rollMultipliersByPlayer[currentEntry.playerId]) ??
     getDefaultDraftTypeMultipliers(config.setupMode);
@@ -428,10 +433,10 @@ export function CharacterDraftDialog({
     onDraftChange(selectGameCharacterDraftPlayer(draftState, config, playerId));
   };
 
-  const handleForceLunatic = () => {
+  const handleForceLunatic = (checked: boolean) => {
     if (!draftState) return;
     try {
-      const forcedDraft = forceGameCharacterDraftLunaticOffer(draftState, config);
+      const forcedDraft = setGameCharacterDraftLunaticDemonsForced(draftState, config, checked);
       setPrivateHandoff(null);
       setSelectionConfirmation(null);
       setDraftError(undefined);
@@ -764,16 +769,9 @@ export function CharacterDraftDialog({
                         entry.apparentCharacterId
                       })`
                     : selectedCharacter?.name;
-                const hasHiddenIdentityOffer = Object.entries(
-                  entry?.offer.actualCharacterIdsByOfferedId ?? {},
-                ).some(
-                  ([apparentCharacterId, actualCharacterId]) =>
-                    apparentCharacterId !== actualCharacterId,
+                const hasHiddenIdentity = hiddenCharacterRolls.some(
+                  (roll) => roll.playerId === playerId,
                 );
-                const hasReservedHiddenIdentity =
-                  (draftState.marionetteRoll?.playerId === playerId &&
-                    draftState.marionetteRoll.characterId === 'marionette') ||
-                  getHiddenOutsiderRolls(draftState).some((roll) => roll.playerId === playerId);
                 return (
                   <Chip
                     key={playerId}
@@ -791,7 +789,7 @@ export function CharacterDraftDialog({
                     }
                     data-testid={`draft-player-${playerId}`}
                     icon={
-                      hasHiddenIdentityOffer || hasReservedHiddenIdentity ? (
+                      hasHiddenIdentity ? (
                         <WarningAmberIcon data-testid={`draft-player-hidden-warning-${playerId}`} />
                       ) : undefined
                     }
@@ -855,8 +853,8 @@ export function CharacterDraftDialog({
                   Roll multipliers
                 </Typography>
                 <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
-                  Nudge character-type odds for this roll, without changing legal setups or hidden
-                  character reservations. Changes regenerate this offer. Resets after rolling.
+                  Nudge character-type odds for this roll without changing legal setups. Changes
+                  regenerate this offer; an undrafted Lunatic may move. Resets after rolling.
                 </Typography>
                 {draftState.setupMode === 'legion' && (
                   <Typography variant="body2" sx={{ mb: 1 }}>
@@ -899,6 +897,7 @@ export function CharacterDraftDialog({
                 }
                 data-testid="game-draft-current-player"
                 sx={{
+                  flexDirection: { xs: 'column', sm: 'row' },
                   border:
                     hiddenIdentityOptions.length > 0
                       ? '6px solid #ff1744'
@@ -908,6 +907,7 @@ export function CharacterDraftDialog({
                     color: hiddenIdentityOptions.length > 0 ? '#d50000' : undefined,
                     alignItems: 'center',
                   },
+                  '& .MuiAlert-message': { minWidth: 0, width: '100%' },
                 }}
               >
                 <Typography
@@ -941,7 +941,7 @@ export function CharacterDraftDialog({
                       ({ actualCharacterId, actualCharacter, apparentCharacters }) => (
                         <Stack
                           key={actualCharacterId}
-                          direction="row"
+                          direction={{ xs: 'column', sm: 'row' }}
                           spacing={2}
                           alignItems="center"
                           sx={{
@@ -959,7 +959,7 @@ export function CharacterDraftDialog({
                             borderColor="#ff1744"
                             alignment={actualCharacter?.defaultAlignment}
                           />
-                          <Box>
+                          <Box sx={{ minWidth: 0, width: '100%' }}>
                             <Typography variant="h5" fontWeight={1000}>
                               {actualCharacter?.name ?? actualCharacterId}
                             </Typography>
@@ -978,18 +978,25 @@ export function CharacterDraftDialog({
                             </Typography>
                             {actualCharacterId === 'lunatic' && (
                               <>
-                                <Button
-                                  variant="contained"
-                                  color="warning"
+                                <FormControlLabel
                                   disabled={hasPendingSetupChoice}
-                                  onClick={handleForceLunatic}
+                                  control={
+                                    <Checkbox
+                                      checked={
+                                        currentEntry.offer.unforcedLunaticOffer !== undefined
+                                      }
+                                      onChange={(_, checked) => handleForceLunatic(checked)}
+                                      color="warning"
+                                      sx={{ color: '#ffb74d' }}
+                                    />
+                                  }
+                                  label="Force 3x Demons Rolled"
                                   sx={{ mt: 1 }}
-                                >
-                                  Force Lunatic draft
-                                </Button>
+                                />
                                 <Typography variant="body2" sx={{ mt: 1 }}>
-                                  Offer up to three distinct fake Demons from the script. Every
-                                  choice and any final mulligan secretly assigns Lunatic.
+                                  When checked, offer up to three distinct fake Demons and a Demon
+                                  mulligan when a fourth is available; every choice secretly assigns
+                                  Lunatic. Uncheck to restore the secret character type offer.
                                 </Typography>
                               </>
                             )}

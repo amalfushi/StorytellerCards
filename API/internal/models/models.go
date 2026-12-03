@@ -181,11 +181,12 @@ type PlayerGameState struct {
 }
 
 type CharacterDraftOffer struct {
-	OfferedCharacterIds           []string          `json:"offeredCharacterIds"`
-	MulliganCharacterID           *string           `json:"mulliganCharacterId"`
-	RolledCharacterTypes          []string          `json:"rolledCharacterTypes"`
-	LegalCandidateCount           int               `json:"legalCandidateCount"`
-	ActualCharacterIdsByOfferedID map[string]string `json:"actualCharacterIdsByOfferedId,omitempty"`
+	OfferedCharacterIds           []string             `json:"offeredCharacterIds"`
+	MulliganCharacterID           *string              `json:"mulliganCharacterId"`
+	RolledCharacterTypes          []string             `json:"rolledCharacterTypes"`
+	LegalCandidateCount           int                  `json:"legalCandidateCount"`
+	ActualCharacterIdsByOfferedID map[string]string    `json:"actualCharacterIdsByOfferedId,omitempty"`
+	UnforcedLunaticOffer          *CharacterDraftOffer `json:"unforcedLunaticOffer,omitempty"`
 }
 
 type CharacterDraftEntry struct {

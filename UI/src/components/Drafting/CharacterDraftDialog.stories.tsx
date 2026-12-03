@@ -221,16 +221,25 @@ export const ForcedLunaticDraft: Story = {
     await expect(screen.getByTestId('current-player-hidden-identity-warning')).toHaveTextContent(
       /choosing one of these fake characters secretly assigns lunatic/i,
     );
-    await userEvent.click(screen.getByRole('button', { name: 'Force Lunatic draft' }));
+    const checkbox = screen.getByRole('checkbox', { name: 'Force 3x Demons Rolled' });
+    await expect(checkbox).not.toBeChecked();
+    await userEvent.click(checkbox);
+    await expect(checkbox).toBeChecked();
     await expect(screen.getByTestId('current-player-hidden-identity-warning')).toHaveTextContent(
       /any selection secretly assigns lunatic/i,
     );
+    await userEvent.click(checkbox);
+    await expect(checkbox).not.toBeChecked();
+    await expect(screen.getByTestId('current-player-hidden-identity-warning')).toHaveTextContent(
+      /choosing one of these fake characters secretly assigns lunatic/i,
+    );
+    await userEvent.click(checkbox);
     await userEvent.click(screen.getByRole('button', { name: /hand device to/i }));
     await expect(
       screen.queryByTestId('current-player-hidden-identity-warning'),
     ).not.toBeInTheDocument();
     await expect(
-      screen.queryByRole('button', { name: 'Force Lunatic draft' }),
+      screen.queryByRole('checkbox', { name: 'Force 3x Demons Rolled' }),
     ).not.toBeInTheDocument();
     await userEvent.click(screen.getByTestId('draft-roll-options'));
     await expect(await screen.findByTestId('draft-choice-0', {}, { timeout: 5000 })).toBeVisible();

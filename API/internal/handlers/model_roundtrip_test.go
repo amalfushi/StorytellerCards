@@ -263,6 +263,23 @@ func TestGameRoundtripFull(t *testing.T) {
 					ActualCharacterID:   "washerwoman",
 					Resolution:          "choice",
 				},
+				{
+					PlayerID: "p-bob",
+					Offer: models.CharacterDraftOffer{
+						OfferedCharacterIds:           []string{"imp", "po", "pukka"},
+						MulliganCharacterID:           nil,
+						RolledCharacterTypes:          []string{"Outsider", "Townsfolk"},
+						LegalCandidateCount:           1,
+						ActualCharacterIdsByOfferedID: map[string]string{"imp": "lunatic", "po": "lunatic", "pukka": "lunatic"},
+						UnforcedLunaticOffer: &models.CharacterDraftOffer{
+							OfferedCharacterIds:           []string{"imp", "chef", "empath"},
+							MulliganCharacterID:           &mulligan,
+							RolledCharacterTypes:          []string{"Outsider", "Townsfolk"},
+							LegalCandidateCount:           5,
+							ActualCharacterIdsByOfferedID: map[string]string{"imp": "lunatic"},
+						},
+					},
+				},
 			},
 			Revision: 2,
 		},
@@ -406,6 +423,12 @@ func TestGameRoundtripFull(t *testing.T) {
 	}
 	assertEq(t, "game.characterDraft.entries[0].offer.mulliganCharacterId", *got.CharacterDraft.Entries[0].Offer.MulliganCharacterID, "chef")
 	assertEq(t, "game.characterDraft.entries[0].offer.actualCharacterIdsByOfferedId['chef']", got.CharacterDraft.Entries[0].Offer.ActualCharacterIdsByOfferedID["chef"], "drunk")
+	if len(got.CharacterDraft.Entries) != 2 {
+		t.Fatalf("game.characterDraft.entries length = %d, want 2", len(got.CharacterDraft.Entries))
+	}
+	if !reflect.DeepEqual(got.CharacterDraft.Entries[1].Offer, sent.CharacterDraft.Entries[1].Offer) {
+		t.Errorf("forced Lunatic offer and its original secret-type offer did not survive the HTTP roundtrip: got %#v", got.CharacterDraft.Entries[1].Offer)
+	}
 	assertStrSlice(t, "game.demonBluffs", got.DemonBluffs, []string{"monk", "chef", "empath"})
 	assertStrSlice(t, "game.playerBluffs['p-alice']", got.PlayerBluffs["p-alice"], []string{"monk", "chef", "empath"})
 	assertEq(t, "game.customPlayerMessages['imp']", got.CustomPlayerMessages["imp"], "You are the Imp. Kill wisely.")
