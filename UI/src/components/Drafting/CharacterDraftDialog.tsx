@@ -45,6 +45,7 @@ import { DraftSetupMode, isProductionDraftSetupMode } from '@/utils/drafting/dra
 import {
   createGameCharacterDraft,
   getGameCharacterDraftHiddenCharacterRolls,
+  isGameCharacterDraftLunaticDemonsForced,
   getDraftExpectedCharacterCounts,
   regenerateGameCharacterDraftOffer,
   resolveGameCharacterDraft,
@@ -982,9 +983,9 @@ export function CharacterDraftDialog({
                                   disabled={hasPendingSetupChoice}
                                   control={
                                     <Checkbox
-                                      checked={
-                                        currentEntry.offer.unforcedLunaticOffer !== undefined
-                                      }
+                                      checked={isGameCharacterDraftLunaticDemonsForced(
+                                        currentEntry.offer,
+                                      )}
                                       onChange={(_, checked) => handleForceLunatic(checked)}
                                       color="warning"
                                       sx={{ color: '#ffb74d' }}

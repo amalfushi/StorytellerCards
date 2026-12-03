@@ -7,6 +7,7 @@ import {
   createGameCharacterDraft,
   forceGameCharacterDraftLunaticOffer,
   getGameCharacterDraftHiddenCharacterRolls,
+  isGameCharacterDraftLunaticDemonsForced,
   getHiddenOutsiderRolls,
   getDraftExpectedCharacterCounts,
   maskDraftOfferIdentities,
@@ -2544,6 +2545,42 @@ describe('gameCharacterDraft', () => {
     );
     expect(restored.entries[0].offer).toEqual(originalOffer);
     expect(restored.outsiderCharacterRolls).toEqual(state.outsiderCharacterRolls);
+  });
+
+  it('can uncheck legacy forced offers that have no saved original snapshot', () => {
+    const rollConfig = lastWordsConfig();
+    const created = createDraftWithHiddenOutsider(rollConfig, 'lunatic');
+    const playerId = getHiddenOutsiderRolls(created)[0].playerId;
+    const active = selectGameCharacterDraftPlayer(
+      {
+        ...created,
+        plannedCharacterTypes: {
+          ...created.plannedCharacterTypes,
+          [playerId]: [CharacterType.Outsider, CharacterType.Townsfolk],
+        },
+      },
+      rollConfig,
+      playerId,
+      seededRandom(42),
+    );
+    const legacy = forceGameCharacterDraftLunaticOffer(active, rollConfig, seededRandom(43));
+    delete legacy.entries[0].offer.unforcedLunaticOffer;
+    expect(isGameCharacterDraftLunaticDemonsForced(legacy.entries[0].offer)).toBe(true);
+    const unforced = setGameCharacterDraftLunaticDemonsForced(
+      legacy,
+      rollConfig,
+      false,
+      seededRandom(44),
+    );
+    const offer = unforced.entries[0].offer;
+    expect(isGameCharacterDraftLunaticDemonsForced(offer)).toBe(false);
+    expect(offer.rolledCharacterTypes).toEqual([CharacterType.Outsider, CharacterType.Townsfolk]);
+    expect(Object.values(offer.actualCharacterIdsByOfferedId ?? {})).toEqual(['lunatic']);
+    expect(
+      offer.offeredCharacterIds.some(
+        (id) => characterMap.get(id)?.type === CharacterType.Townsfolk,
+      ),
+    ).toBe(true);
   });
 
   it('does not pin Lunatic during regeneration even with Demon forcing checked', () => {

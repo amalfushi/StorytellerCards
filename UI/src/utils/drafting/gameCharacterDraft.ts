@@ -1460,6 +1460,19 @@ export function forceGameCharacterDraftLunaticOffer(
   };
 }
 
+export function isGameCharacterDraftLunaticDemonsForced(
+  offer: CharacterDraftOfferSnapshot,
+): boolean {
+  if (offer.unforcedLunaticOffer) return true;
+  const ids = [
+    ...offer.offeredCharacterIds,
+    ...(offer.mulliganCharacterId ? [offer.mulliganCharacterId] : []),
+  ];
+  return (
+    ids.length > 1 && ids.every((id) => offer.actualCharacterIdsByOfferedId?.[id] === 'lunatic')
+  );
+}
+
 export function setGameCharacterDraftLunaticDemonsForced(
   state: CharacterDraftState,
   config: DraftSessionConfig,
@@ -1471,11 +1484,32 @@ export function setGameCharacterDraftLunaticDemonsForced(
   if (state.status !== 'drafting' || !entry || entry.actualCharacterId) {
     throw new Error('The game draft does not have an unresolved active player.');
   }
-  if (!entry.offer.unforcedLunaticOffer) return state;
+  let unforcedOffer = entry.offer.unforcedLunaticOffer;
+  if (!unforcedOffer && isGameCharacterDraftLunaticDemonsForced(entry.offer)) {
+    const playerConfig = configForDraftPlayer(state, config, entry.playerId);
+    const unforcedConfig = {
+      ...playerConfig,
+      forcedCharacterId: 'lunatic',
+      plannedCharacterTypes: entry.offer.rolledCharacterTypes,
+      legionGoodOutsiderChance: state.setupMode === DraftSetupMode.Legion ? 1 : undefined,
+      excludedCharacterIds: playerConfig.excludedCharacterIds?.filter((id) => id !== 'lunatic'),
+    };
+    const session = regenerateDraftOffer(toSessionState(state), unforcedConfig, random);
+    if (!session.currentOffer)
+      throw new Error(session.blockedReason ?? 'The Lunatic offer could not be restored.');
+    unforcedOffer = maskDraftOfferIdentities(
+      session.currentOffer,
+      session.legalCandidateIds.length,
+      unforcedConfig,
+      session.committedCharacterIds,
+      random,
+    );
+  }
+  if (!unforcedOffer) return state;
   return {
     ...state,
     entries: state.entries.map((candidate) =>
-      candidate === entry ? { ...entry, offer: entry.offer.unforcedLunaticOffer! } : candidate,
+      candidate === entry ? { ...entry, offer: unforcedOffer } : candidate,
     ),
     revision: state.revision + 1,
   };
@@ -1569,7 +1603,9 @@ export function regenerateGameCharacterDraftOffer(
   const regeneratedOffer = regenerated.entries.find(
     (entry) => entry.playerId === activePlayerId,
   )!.offer;
-  return previousEntry?.offer.unforcedLunaticOffer && offerIncludesLunatic(regeneratedOffer)
+  return previousEntry &&
+    isGameCharacterDraftLunaticDemonsForced(previousEntry.offer) &&
+    offerIncludesLunatic(regeneratedOffer)
     ? {
         ...forceGameCharacterDraftLunaticOffer(regenerated, config, random),
         revision: regenerated.revision,
