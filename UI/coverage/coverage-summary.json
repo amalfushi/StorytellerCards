@@ -6,8 +6,8 @@
   },
   "branches": {
     "total": 5927,
-    "covered": 4528,
-    "pct": 76.4
+    "covered": 4529,
+    "pct": 76.41
   },
   "functions": {
     "total": 2005,
