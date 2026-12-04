@@ -1,6 +1,11 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import { Alignment, CharacterType, type CharacterDef } from '@/types/index.ts';
+import {
+  Alignment,
+  CharacterType,
+  type CharacterDef,
+  type CharacterDraftState,
+} from '@/types/index.ts';
 import { CharacterDraftDialog } from '@/components/Drafting/CharacterDraftDialog.tsx';
 import { toDraftCharacters } from '@/utils/drafting/draftSession.ts';
 import {
@@ -10,16 +15,20 @@ import {
 } from '@/utils/drafting/gameCharacterDraft.ts';
 
 let privateDraftChoose: ((characterId: string) => void) | undefined;
+let privateDraftRoll: (() => void) | undefined;
 
 vi.mock('@/components/Drafting/CharacterDraftRoller.tsx', () => ({
   CharacterDraftRoller: ({
     playerName,
     onChoose,
+    onRoll,
   }: {
     playerName: string;
     onChoose: (characterId: string) => void;
+    onRoll?: () => void;
   }) => {
     privateDraftChoose = onChoose;
+    privateDraftRoll = onRoll;
     return <div data-testid="private-draft">{playerName}</div>;
   },
 }));
@@ -89,6 +98,149 @@ function seededRandom(seed: number): () => number {
 }
 
 describe('CharacterDraftDialog', () => {
+  it('defaults advanced Legion counts and persists a custom four-good twelve-player draft', () => {
+    const onDraftChange = vi.fn();
+    render(
+      <CharacterDraftDialog
+        open
+        playerIds={Array.from({ length: 12 }, (_, index) => `p${index + 1}`)}
+        playerNames={{}}
+        scriptCharacters={[...scriptCharacters, character('legion', CharacterType.Demon)]}
+        onClose={vi.fn()}
+        onDraftChange={onDraftChange}
+        onDraftComplete={vi.fn()}
+      />,
+    );
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Setup mode' }));
+    fireEvent.click(screen.getByRole('option', { name: 'Legion' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Advanced character counts' }));
+    const outsiders = screen.getByRole('spinbutton', { name: 'Outsider expected count' });
+    const demons = screen.getByRole('spinbutton', { name: 'Demon expected count' });
+    expect(demons).toHaveValue(9);
+    expect(outsiders).toHaveValue(0);
+    fireEvent.change(outsiders, { target: { value: '1' } });
+    expect(screen.getByRole('button', { name: 'Generate draft' })).toBeDisabled();
+    fireEvent.change(demons, { target: { value: '8' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Generate draft' }));
+    expect(onDraftChange).toHaveBeenCalledWith(
+      expect.objectContaining({
+        status: 'drafting',
+        baseCounts: { Townsfolk: 3, Outsider: 1, Minion: 0, Demon: 8 },
+      }),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Reset counts to defaults' }));
+    expect(demons).toHaveValue(9);
+    expect(outsiders).toHaveValue(0);
+  });
+
+  it('applies and resets advanced counts on an existing Storyteller board', () => {
+    const characters = [...scriptCharacters, character('legion', CharacterType.Demon)];
+    const playerIds = Array.from({ length: 12 }, (_, index) => `p${index + 1}`);
+    const config = {
+      playerCount: 12,
+      setupMode: 'legion' as const,
+      scriptCharacters: toDraftCharacters(characters),
+    };
+    let state = createGameCharacterDraft(playerIds, config, seededRandom(42));
+    const onDraftChange = vi.fn((next: CharacterDraftState) => {
+      state = next;
+    });
+    const dialog = () => (
+      <CharacterDraftDialog
+        open
+        playerIds={playerIds}
+        playerNames={{}}
+        scriptCharacters={characters}
+        draftState={state}
+        onClose={vi.fn()}
+        onDraftChange={onDraftChange}
+        onDraftComplete={vi.fn()}
+      />
+    );
+    const { rerender } = render(dialog());
+    fireEvent.click(screen.getByRole('button', { name: 'Advanced character counts' }));
+    fireEvent.change(screen.getByRole('spinbutton', { name: 'Outsider expected count' }), {
+      target: { value: '1' },
+    });
+    fireEvent.change(screen.getByRole('spinbutton', { name: 'Demon expected count' }), {
+      target: { value: '8' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Apply character counts' }));
+    rerender(dialog());
+    expect(state.baseCounts).toEqual({ Townsfolk: 3, Outsider: 1, Minion: 0, Demon: 8 });
+    expect(screen.getByText('Demon: 8')).toBeVisible();
+    expect(screen.getByText('Outsider: 1')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Reset counts to defaults' }));
+    rerender(dialog());
+    expect(state.baseCounts).toBeUndefined();
+    expect(screen.getByText('Demon: 9')).toBeVisible();
+  });
+
+  it('keeps player previews stable and applies private per-roll multipliers that reset after rolling', () => {
+    const characters = scriptCharacters.filter(
+      ({ id }) => id !== 'godfather' && id !== 'villageidiot',
+    );
+    const playerIds = ['p1', 'p2', 'p3', 'p4', 'p5'];
+    const config = {
+      playerCount: 5,
+      setupMode: 'standard' as const,
+      presentationMode: 'secret-two-types' as const,
+      scriptCharacters: toDraftCharacters(characters),
+    };
+    let state = selectGameCharacterDraftPlayer(
+      createGameCharacterDraft(playerIds, config, () => 0.5),
+      config,
+      'p1',
+      () => 0.5,
+    );
+    const onDraftChange = vi.fn((next: CharacterDraftState) => {
+      state = next;
+    });
+    const dialog = () => (
+      <CharacterDraftDialog
+        open
+        playerIds={playerIds}
+        playerNames={{ p1: 'Alice', p2: 'Bob' }}
+        scriptCharacters={characters}
+        draftState={state}
+        onClose={vi.fn()}
+        onDraftChange={onDraftChange}
+        onDraftComplete={vi.fn()}
+      />
+    );
+    const { rerender } = render(dialog());
+
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Townsfolk multiplier' }));
+    fireEvent.click(within(screen.getByRole('listbox')).getByRole('option', { name: '3x' }));
+    expect(onDraftChange).toHaveBeenCalledOnce();
+    rerender(dialog());
+    expect(screen.getByRole('combobox', { name: 'Townsfolk multiplier' })).toHaveTextContent('3x');
+    const offer = state.entries.find(({ playerId }) => playerId === 'p1')!.offer;
+
+    fireEvent.click(screen.getByTestId('draft-player-p2'));
+    rerender(dialog());
+    expect(screen.getByRole('combobox', { name: 'Townsfolk multiplier' })).toHaveTextContent('1x');
+    fireEvent.click(screen.getByTestId('draft-player-p1'));
+    rerender(dialog());
+    expect(state.entries.find(({ playerId }) => playerId === 'p1')!.offer).toEqual(offer);
+    expect(screen.getByRole('combobox', { name: 'Townsfolk multiplier' })).toHaveTextContent('3x');
+
+    fireEvent.click(screen.getByRole('button', { name: /hand device to alice/i }));
+    expect(
+      screen.queryByRole('combobox', { name: 'Townsfolk multiplier' }),
+    ).not.toBeInTheDocument();
+    act(() => privateDraftRoll?.());
+    expect(state.entries.find(({ playerId }) => playerId === 'p1')!.offer).toEqual(offer);
+    act(() => privateDraftChoose?.(offer.offeredCharacterIds[0]));
+    rerender(dialog());
+    fireEvent.click(
+      screen.getByRole('button', { name: /confirm and return to storyteller board/i }),
+    );
+    fireEvent.click(screen.getByTestId('draft-player-p2'));
+    rerender(dialog());
+    expect(screen.getByRole('combobox', { name: 'Townsfolk multiplier' })).toHaveTextContent('1x');
+  });
+
   it('configures and creates a persisted draft', () => {
     const onDraftChange = vi.fn();
     render(
@@ -288,6 +440,9 @@ describe('CharacterDraftDialog', () => {
     expect(currentPlayerWarning).toHaveTextContent(
       /player's fake draft shows t1.*any selection secretly assigns marionette/i,
     );
+    expect(
+      screen.queryByRole('checkbox', { name: 'Force 3x Demons Rolled' }),
+    ).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: /hand device to alice/i }));
 
@@ -295,6 +450,162 @@ describe('CharacterDraftDialog', () => {
     expect(screen.queryByText('Marionette')).not.toBeInTheDocument();
     expect(screen.queryByRole('img', { name: 'Marionette' })).not.toBeInTheDocument();
   });
+
+  it('reversibly forces three fake Demons with a checkbox hidden from the private handoff', () => {
+    const characters = outsiderHiddenCharacters.filter(
+      ({ id, type }) => type !== CharacterType.Outsider || id === 'lunatic',
+    );
+    const playerIds = Array.from({ length: 8 }, (_, index) => `p${index + 1}`);
+    const playerNames = Object.fromEntries(playerIds.map((id) => [id, id]));
+    const config = {
+      playerCount: 8,
+      scriptCharacters: toDraftCharacters(characters),
+      setupMode: 'standard' as const,
+      presentationMode: 'secret-two-types' as const,
+    };
+    const created = createGameCharacterDraft(playerIds, config, seededRandom(42));
+    const reservedId = getHiddenOutsiderRolls(created)[0].playerId;
+    const active = selectGameCharacterDraftPlayer(created, config, reservedId, seededRandom(43));
+    const onDraftChange = vi.fn();
+    const props = {
+      open: true,
+      playerIds,
+      playerNames,
+      scriptCharacters: characters,
+      onClose: vi.fn(),
+      onDraftChange,
+      onDraftComplete: vi.fn(),
+    };
+    const { rerender } = render(<CharacterDraftDialog {...props} draftState={active} />);
+
+    const warning = screen.getByTestId('current-player-hidden-identity-warning');
+    expect(warning).toHaveTextContent(
+      /choosing one of these fake characters secretly assigns lunatic/i,
+    );
+    expect(Object.values(active.entries[0].offer.actualCharacterIdsByOfferedId ?? {})).toEqual([
+      'lunatic',
+    ]);
+    expect(
+      within(warning).getByRole('checkbox', { name: 'Force 3x Demons Rolled' }),
+    ).not.toBeChecked();
+    fireEvent.click(within(warning).getByRole('checkbox', { name: 'Force 3x Demons Rolled' }));
+    const forced = onDraftChange.mock.calls[0][0] as CharacterDraftState;
+    const offer = forced.entries.find(({ playerId }) => playerId === reservedId)!.offer;
+    expect(offer.offeredCharacterIds).toHaveLength(3);
+    expect(new Set(Object.values(offer.actualCharacterIdsByOfferedId ?? {}))).toEqual(
+      new Set(['lunatic']),
+    );
+    rerender(<CharacterDraftDialog {...props} draftState={forced} />);
+    expect(screen.getByTestId('current-player-hidden-identity-warning')).toHaveTextContent(
+      /any selection secretly assigns lunatic/i,
+    );
+    expect(screen.getByRole('checkbox', { name: 'Force 3x Demons Rolled' })).toBeChecked();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Force 3x Demons Rolled' }));
+    const restored = onDraftChange.mock.lastCall?.[0] as CharacterDraftState;
+    expect(restored.entries[0].offer).toEqual(active.entries[0].offer);
+    rerender(<CharacterDraftDialog {...props} draftState={restored} />);
+    expect(screen.getByRole('checkbox', { name: 'Force 3x Demons Rolled' })).not.toBeChecked();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Force 3x Demons Rolled' }));
+    const forcedAgain = onDraftChange.mock.lastCall?.[0] as CharacterDraftState;
+    const chosenId = forcedAgain.entries[0].offer.offeredCharacterIds[0];
+    rerender(<CharacterDraftDialog {...props} draftState={forcedAgain} />);
+    fireEvent.click(screen.getByRole('button', { name: `Hand device to ${reservedId}` }));
+    expect(screen.getByTestId('private-draft-handoff')).toBeVisible();
+    expect(
+      screen.queryByRole('checkbox', { name: 'Force 3x Demons Rolled' }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByText(/lunatic/i)).not.toBeInTheDocument();
+    act(() => privateDraftChoose?.(chosenId));
+    expect(onDraftChange.mock.lastCall?.[0].entries).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          playerId: reservedId,
+          actualCharacterId: 'lunatic',
+          apparentCharacterId: chosenId,
+        }),
+      ]),
+    );
+    expect(screen.getByTestId('private-draft-confirmation')).toBeVisible();
+    expect(screen.queryByText(/lunatic/i)).not.toBeInTheDocument();
+  });
+
+  it.each(['lunatic', 'drunk', 'marionette'] as const)(
+    'shows only the current %s warning, never a declined or superseded offer',
+    (hiddenId) => {
+      const characters = [
+        ...outsiderHiddenCharacters,
+        character('marionette', CharacterType.Minion),
+      ];
+      const playerIds = Array.from({ length: 8 }, (_, index) => `p${index + 1}`);
+      const hiddenOffer = {
+        offeredCharacterIds: ['town0'],
+        mulliganCharacterId: null,
+        rolledCharacterTypes: [],
+        legalCandidateCount: 1,
+        actualCharacterIdsByOfferedId: { town0: hiddenId },
+      };
+      const state: CharacterDraftState = {
+        status: 'drafting',
+        setupMode: 'standard',
+        presentationMode: 'secret-two-types',
+        playerOrder: playerIds,
+        currentPlayerIndex: 1,
+        activePlayerId: 'p2',
+        revision: 1,
+        marionetteRoll: {
+          playerId: 'p1',
+          characterId: hiddenId === 'marionette' ? hiddenId : 'poisoner',
+        },
+        outsiderCharacterRolls:
+          hiddenId === 'marionette' ? [] : [{ playerId: 'p1', characterId: hiddenId }],
+        entries: [
+          {
+            playerId: 'p1',
+            offer: hiddenOffer,
+            actualCharacterId: 'town1',
+            selectedCharacterId: 'town1',
+            apparentCharacterId: 'town1',
+            resolution: 'choice',
+          },
+          { playerId: 'p2', offer: hiddenOffer },
+        ],
+      };
+      const props = {
+        open: true,
+        playerIds,
+        playerNames: {},
+        scriptCharacters: characters,
+        onClose: vi.fn(),
+        onDraftChange: vi.fn(),
+        onDraftComplete: vi.fn(),
+      };
+      const { rerender } = render(<CharacterDraftDialog {...props} draftState={state} />);
+      expect(screen.queryByTestId('draft-player-hidden-warning-p1')).not.toBeInTheDocument();
+      expect(screen.getByTestId('draft-player-hidden-warning-p2')).toBeVisible();
+      rerender(
+        <CharacterDraftDialog
+          {...props}
+          draftState={{
+            ...state,
+            entries: [
+              ...state.entries,
+              {
+                playerId: 'p3',
+                offer: hiddenOffer,
+                actualCharacterId: hiddenId,
+                selectedCharacterId: 'town0',
+                apparentCharacterId: 'town0',
+                resolution: 'choice',
+              },
+            ],
+          }}
+        />,
+      );
+      expect(screen.queryByTestId('draft-player-hidden-warning-p1')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('draft-player-hidden-warning-p2')).not.toBeInTheDocument();
+      expect(screen.getByTestId('draft-player-hidden-warning-p3')).toBeVisible();
+    },
+  );
 
   it('shows the Storyteller warning for a production-generated Marionette roll', () => {
     const playerIds = Array.from({ length: 10 }, (_, index) => `p${index + 1}`);
@@ -397,7 +708,13 @@ describe('CharacterDraftDialog', () => {
       const warning = screen.getByTestId('current-player-hidden-identity-warning');
       expect(within(warning).getByRole('img', { name })).toBeVisible();
       expect(warning).toHaveTextContent(
-        new RegExp(`any selection secretly assigns ${hiddenId}`, 'i'),
+        new RegExp(
+          `${hiddenId === 'lunatic' ? 'choosing one of these fake characters' : 'any selection'} secretly assigns ${hiddenId}`,
+          'i',
+        ),
+      );
+      expect(screen.queryByRole('checkbox', { name: 'Force 3x Demons Rolled' }) !== null).toBe(
+        hiddenId === 'lunatic',
       );
     },
   );

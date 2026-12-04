@@ -50,6 +50,56 @@ function input(
 }
 
 describe('hasLegalDraftCompletion', () => {
+  it('uses custom base counts without sharing cached default-distribution results', () => {
+    const state = { ...input(8, ['poisoner', 'spy']), setupMode: DraftSetupMode.Standard };
+    expect(hasLegalDraftCompletion(state)).toBe(false);
+    expect(
+      hasLegalDraftCompletion({
+        ...state,
+        baseCounts: { Townsfolk: 4, Outsider: 1, Minion: 2, Demon: 1 },
+      }),
+    ).toBe(true);
+    expect(hasLegalDraftCompletion(state)).toBe(false);
+  });
+
+  it.each([
+    { Townsfolk: 4.5, Outsider: 0.5, Minion: 2, Demon: 1 },
+    { Townsfolk: 5, Outsider: -1, Minion: 2, Demon: 2 },
+    { Townsfolk: 3, Outsider: 1, Minion: 2, Demon: 1 },
+  ])('rejects invalid custom base counts: %j', (baseCounts) => {
+    expect(hasLegalDraftCompletion({ ...input(8), baseCounts })).toBe(false);
+  });
+
+  it('keeps character setup modifiers on top of custom base counts', () => {
+    const counts = getLegalDraftCompletionCounts({
+      ...input(8, ['baron']),
+      setupMode: DraftSetupMode.Standard,
+      baseCounts: { Townsfolk: 4, Outsider: 2, Minion: 1, Demon: 1 },
+    });
+    expect(counts).toEqual({ Townsfolk: 2, Outsider: 4, Minion: 1, Demon: 1 });
+  });
+
+  it('allows a custom Legion team ratio and adapts its good type targets to actual picks', () => {
+    const state = {
+      ...input(12, ['chef', 'empath', 'monk', 'butler'], characters('Demon', 'legion')),
+      setupMode: DraftSetupMode.Legion,
+    };
+    expect(hasLegalDraftCompletion(state)).toBe(false);
+    expect(
+      getLegalDraftCompletionCounts({
+        ...state,
+        baseCounts: { Townsfolk: 3, Outsider: 1, Minion: 0, Demon: 8 },
+      }),
+    ).toEqual({ Townsfolk: 3, Outsider: 1, Minion: 0, Demon: 8 });
+    expect(
+      getLegalDraftCompletionCounts({
+        ...state,
+        committedCharacterIds: ['chef', 'empath', 'monk', 'soldier'],
+        baseCounts: { Townsfolk: 3, Outsider: 1, Minion: 0, Demon: 8 },
+      }),
+    ).toEqual({ Townsfolk: 4, Outsider: 0, Minion: 0, Demon: 8 });
+  });
+
   it('completes a standard exact distribution', () => {
     expect(hasLegalDraftCompletion(input(8, ['washerwoman', 'butler', 'poisoner', 'imp']))).toBe(
       true,

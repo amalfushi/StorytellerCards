@@ -4,6 +4,7 @@ import {
   hasLegalDraftCompletion,
   type DraftCharacter,
   type DraftFeasibilityInput,
+  type DraftCompletionCounts,
 } from '@/utils/drafting/draftFeasibility.ts';
 import type { DraftSetupMode } from '@/utils/drafting/draftRules.ts';
 
@@ -14,6 +15,12 @@ export const DraftPresentationMode = {
 } as const;
 export type DraftPresentationMode =
   (typeof DraftPresentationMode)[keyof typeof DraftPresentationMode];
+
+export type DraftTypeMultipliers = Readonly<Partial<Record<DraftCharacter['type'], number>>>;
+
+export function getDefaultDraftTypeMultipliers(setupMode: DraftSetupMode): DraftTypeMultipliers {
+  return { Townsfolk: setupMode === 'legion' ? 3 : 1, Outsider: 1, Minion: 1, Demon: 1 };
+}
 
 export interface DraftOffer {
   offeredCharacterIds: string[];
@@ -42,6 +49,9 @@ export interface DraftSessionConfig {
   reservedCharacterIds?: readonly string[];
   variableModifierValues?: Readonly<Record<string, number>>;
   characterCopyTargets?: Readonly<Record<string, number>>;
+  baseCounts?: Readonly<DraftCompletionCounts>;
+  typeMultipliers?: DraftTypeMultipliers;
+  legionGoodOutsiderChance?: number;
 }
 
 export interface DraftSessionState {
@@ -88,6 +98,7 @@ function mixCandidateTypes(
   candidateIds: readonly string[],
   scriptCharacters: readonly DraftCharacter[],
   random: DraftRandomSource,
+  typeMultipliers?: DraftTypeMultipliers,
 ): string[] {
   const typeById = new Map(scriptCharacters.map((character) => [character.id, character.type]));
   const buckets = new Map<DraftCharacter['type'], string[]>();
@@ -104,12 +115,71 @@ function mixCandidateTypes(
   const mixed: string[] = [];
   let bucketIndex = 0;
   while (mixed.length < candidateIds.length) {
-    const type = typeOrder[bucketIndex % typeOrder.length];
+    const type = typeMultipliers
+      ? weightedTypeOrder(
+          typeOrder.filter((candidateType) => buckets.get(candidateType)!.length > 0),
+          typeMultipliers,
+          random,
+        )[0]
+      : typeOrder[bucketIndex % typeOrder.length];
     const candidate = buckets.get(type)?.shift();
     if (candidate) mixed.push(candidate);
     bucketIndex += 1;
   }
   return mixed;
+}
+
+function weightedTypeOrder(
+  types: readonly DraftCharacter['type'][],
+  multipliers: DraftTypeMultipliers,
+  random: DraftRandomSource,
+): DraftCharacter['type'][] {
+  const remaining = [...types];
+  const ordered: DraftCharacter['type'][] = [];
+  while (remaining.length > 0) {
+    const weights = remaining.map((type) => {
+      const weight = multipliers[type] ?? 1;
+      return Number.isFinite(weight) && weight > 0 ? weight : 1;
+    });
+    let target = Math.max(0, random()) * weights.reduce((sum, weight) => sum + weight, 0);
+    let index = 0;
+    while (index < remaining.length - 1 && target >= weights[index]) {
+      target -= weights[index];
+      index += 1;
+    }
+    ordered.push(...remaining.splice(index, 1));
+  }
+  return ordered;
+}
+
+function getLegionGoodPresentationPool(
+  candidateIds: readonly string[],
+  config: DraftSessionConfig,
+  random: DraftRandomSource,
+): { candidateIds: string[]; rolledCharacterTypes: DraftCharacter['type'][] } {
+  const typeById = new Map(config.scriptCharacters.map(({ id, type }) => [id, type]));
+  const townsfolk = shuffle(
+    candidateIds.filter((id) => typeById.get(id) === 'Townsfolk'),
+    random,
+  );
+  const outsiders = shuffle(
+    candidateIds.filter((id) => typeById.get(id) === 'Outsider'),
+    random,
+  );
+  const baseChance = config.legionGoodOutsiderChance ?? 0;
+  const multipliers = config.typeMultipliers ?? getDefaultDraftTypeMultipliers(config.setupMode);
+  const outsiderWeight = baseChance * (multipliers.Outsider ?? 1);
+  const townsfolkWeight = (1 - baseChance) * ((multipliers.Townsfolk ?? 3) / 3);
+  const chance = outsiderWeight / (outsiderWeight + townsfolkWeight);
+  const candidates = [...townsfolk];
+  if (outsiders.length > 0 && (townsfolk.length === 0 || random() < chance)) {
+    const position = Math.min(2, townsfolk.length, Math.floor(Math.max(0, random()) * 3));
+    candidates.splice(position, 0, outsiders[0]);
+  }
+  return {
+    candidateIds: candidates,
+    rolledCharacterTypes: [...new Set(candidates.map((id) => typeById.get(id)!))],
+  };
 }
 
 function getPresentationPool(
@@ -119,6 +189,9 @@ function getPresentationPool(
   preferredCharacterId?: string,
 ): { candidateIds: string[]; rolledCharacterTypes: DraftCharacter['type'][] } {
   const mode = config.presentationMode ?? DraftPresentationMode.Open;
+  if (config.legionGoodOutsiderChance !== undefined) {
+    return getLegionGoodPresentationPool(candidateIds, config, random);
+  }
   if (config.plannedCharacterTypes?.length) {
     const plannedTypes = new Set(config.plannedCharacterTypes);
     const typeById = new Map(
@@ -131,6 +204,7 @@ function getPresentationPool(
       }),
       config.scriptCharacters,
       random,
+      config.typeMultipliers,
     );
     if (preferredCharacterId) {
       const preferredIndex = mixedCandidates.indexOf(preferredCharacterId);
@@ -146,7 +220,12 @@ function getPresentationPool(
   }
   if (mode === DraftPresentationMode.Open) {
     return {
-      candidateIds: mixCandidateTypes(candidateIds, config.scriptCharacters, random),
+      candidateIds: mixCandidateTypes(
+        candidateIds,
+        config.scriptCharacters,
+        random,
+        config.typeMultipliers,
+      ),
       rolledCharacterTypes: [],
     };
   }
@@ -154,7 +233,7 @@ function getPresentationPool(
   const typeById = new Map(
     config.scriptCharacters.map((character) => [character.id, character.type]),
   );
-  const feasibleTypes = shuffle(
+  let feasibleTypes = shuffle(
     [
       ...new Set(
         candidateIds
@@ -164,6 +243,9 @@ function getPresentationPool(
     ],
     random,
   );
+  if (config.typeMultipliers) {
+    feasibleTypes = weightedTypeOrder(feasibleTypes, config.typeMultipliers, random);
+  }
   const preferredType = preferredCharacterId ? typeById.get(preferredCharacterId) : undefined;
   if (preferredType) {
     const preferredTypeIndex = feasibleTypes.indexOf(preferredType);
@@ -180,7 +262,12 @@ function getPresentationPool(
     return type !== undefined && allowedTypes.has(type);
   });
 
-  const mixedCandidates = mixCandidateTypes(restrictedCandidates, config.scriptCharacters, random);
+  const mixedCandidates = mixCandidateTypes(
+    restrictedCandidates,
+    config.scriptCharacters,
+    random,
+    config.typeMultipliers,
+  );
   if (preferredCharacterId) {
     const preferredIndex = mixedCandidates.indexOf(preferredCharacterId);
     if (preferredIndex > 0) {
@@ -206,6 +293,7 @@ function toFeasibilityInput(
     setupMode: config.setupMode,
     variableModifierValues: config.variableModifierValues,
     characterCopyTargets: config.characterCopyTargets,
+    baseCounts: config.baseCounts,
   };
 }
 
@@ -287,7 +375,7 @@ export function generateDraftOffer(
           ...presentation.candidateIds.filter((id) => id !== preferredCharacterId),
         ]
       : presentation.candidateIds;
-  const optionCount = Math.min(3, Math.max(1, presentationCandidateIds.length - 1));
+  const optionCount = Math.min(3, presentationCandidateIds.length);
   const offeredCharacterIds = presentationCandidateIds.slice(0, optionCount);
   if (preferredCharacterId && config.randomizePreferredCharacterPosition) {
     const preferredIndex = offeredCharacterIds.indexOf(preferredCharacterId);

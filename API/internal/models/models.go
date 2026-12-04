@@ -181,11 +181,12 @@ type PlayerGameState struct {
 }
 
 type CharacterDraftOffer struct {
-	OfferedCharacterIds           []string          `json:"offeredCharacterIds"`
-	MulliganCharacterID           *string           `json:"mulliganCharacterId"`
-	RolledCharacterTypes          []string          `json:"rolledCharacterTypes"`
-	LegalCandidateCount           int               `json:"legalCandidateCount"`
-	ActualCharacterIdsByOfferedID map[string]string `json:"actualCharacterIdsByOfferedId,omitempty"`
+	OfferedCharacterIds           []string             `json:"offeredCharacterIds"`
+	MulliganCharacterID           *string              `json:"mulliganCharacterId"`
+	RolledCharacterTypes          []string             `json:"rolledCharacterTypes"`
+	LegalCandidateCount           int                  `json:"legalCandidateCount"`
+	ActualCharacterIdsByOfferedID map[string]string    `json:"actualCharacterIdsByOfferedId,omitempty"`
+	UnforcedLunaticOffer          *CharacterDraftOffer `json:"unforcedLunaticOffer,omitempty"`
 }
 
 type CharacterDraftEntry struct {
@@ -216,6 +217,7 @@ type CharacterDraftState struct {
 	ActivePlayerID         string                        `json:"activePlayerId,omitempty"`
 	VariableModifierValues map[string]int                `json:"variableModifierValues,omitempty"`
 	CharacterCopyTargets   map[string]int                `json:"characterCopyTargets,omitempty"`
+	BaseCounts             map[CharacterType]int         `json:"baseCounts,omitempty"`
 	Entries                []CharacterDraftEntry         `json:"entries"`
 	BlockedReason          string                        `json:"blockedReason,omitempty"`
 	Revision               int                           `json:"revision"`

@@ -368,6 +368,7 @@ export type DraftableCharacterType = Extract<
   CharacterType,
   'Townsfolk' | 'Outsider' | 'Minion' | 'Demon'
 >;
+export type CharacterDraftCounts = Record<DraftableCharacterType, number>;
 
 export interface CharacterDraftOfferSnapshot {
   offeredCharacterIds: string[];
@@ -376,6 +377,8 @@ export interface CharacterDraftOfferSnapshot {
   legalCandidateCount: number;
   /** Maps a player-facing false identity back to the secretly assigned character. */
   actualCharacterIdsByOfferedId?: Record<string, string>;
+  /** Original secret-type offer restored when the Storyteller unchecks Demon forcing. */
+  unforcedLunaticOffer?: CharacterDraftOfferSnapshot;
 }
 
 export interface CharacterDraftEntry {
@@ -410,6 +413,8 @@ export interface CharacterDraftState {
   activePlayerId?: PlayerId;
   variableModifierValues?: Record<string, number>;
   characterCopyTargets?: Record<string, number>;
+  /** Storyteller-selected base distribution; character setup modifiers still apply. */
+  baseCounts?: CharacterDraftCounts;
   entries: CharacterDraftEntry[];
   blockedReason?: string;
   revision: number;

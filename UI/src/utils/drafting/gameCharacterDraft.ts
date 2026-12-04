@@ -21,8 +21,11 @@ import {
 } from '@/utils/drafting/draftSession.ts';
 import {
   getLegalDraftCompletionCounts,
+  getDefaultDraftCounts,
   hasLegalDraftCompletion,
+  isValidDraftCounts,
   type DraftCharacter,
+  type DraftCompletionCounts,
 } from '@/utils/drafting/draftFeasibility.ts';
 import {
   CHARACTER_DRAFT_RULES,
@@ -75,28 +78,17 @@ function pickFalseIdentity(
   actualCharacterId: string,
   scriptCharacters: readonly DraftCharacter[],
   excludedIds: ReadonlySet<string>,
-  committedCharacterIds: ReadonlySet<string>,
-  usedVisibleIds: ReadonlySet<string>,
   random: DraftRandomSource,
 ): string | null {
   const allowedTypes = falseIdentityTypes(actualCharacterId);
   if (!allowedTypes) return null;
-  const candidates = scriptCharacters.filter(
+  const pool = scriptCharacters.filter(
     (character) =>
       allowedTypes.includes(character.type) &&
       character.id !== actualCharacterId &&
       isValidFalseIdentity(actualCharacterId, character.id) &&
       !excludedIds.has(character.id),
   );
-  const fallbackCandidates = scriptCharacters.filter(
-    (character) =>
-      allowedTypes.includes(character.type) &&
-      character.id !== actualCharacterId &&
-      isValidFalseIdentity(actualCharacterId, character.id) &&
-      committedCharacterIds.has(character.id) &&
-      !usedVisibleIds.has(character.id),
-  );
-  const pool = candidates.length > 0 ? candidates : fallbackCandidates;
   if (pool.length === 0) return null;
   const index = Math.min(pool.length - 1, Math.floor(Math.max(0, random()) * pool.length));
   return pool[index].id;
@@ -106,15 +98,24 @@ export function maskDraftOfferIdentities(
   offer: DraftOffer,
   legalCandidateCount: number,
   config: DraftSessionConfig,
-  committedCharacterIds: readonly string[],
+  _committedCharacterIds: readonly string[],
   random: DraftRandomSource,
 ): CharacterDraftOfferSnapshot {
   const actualIds = [
     ...offer.offeredCharacterIds,
     ...(offer.mulliganCharacterId ? [offer.mulliganCharacterId] : []),
   ];
-  const excludedIds = new Set([...committedCharacterIds, ...actualIds]);
-  const committedIds = new Set(committedCharacterIds);
+  const forcedHiddenCharacterId =
+    config.legionGoodOutsiderChance === undefined || actualIds.every((id) => id === 'lunatic')
+      ? offer.offeredCharacterIds.find(
+          (characterId) =>
+            falseIdentityTypes(characterId) !== null &&
+            (characterId !== 'lunatic' || actualIds.every((id) => id === 'lunatic')),
+        )
+      : undefined;
+  const excludedIds = new Set([
+    ...(forcedHiddenCharacterId ? [forcedHiddenCharacterId] : actualIds),
+  ]);
   const usedVisibleIds = new Set<string>();
   const mapping: Record<string, string> = {};
   const toVisibleId = (actualCharacterId: string): string => {
@@ -123,14 +124,11 @@ export function maskDraftOfferIdentities(
       usedVisibleIds.add(actualCharacterId);
       return actualCharacterId;
     }
-    const falseIdentityId = pickFalseIdentity(
-      actualCharacterId,
-      config.scriptCharacters,
-      excludedIds,
-      committedIds,
-      usedVisibleIds,
-      random,
-    );
+    const falseIdentityId =
+      pickFalseIdentity(actualCharacterId, config.scriptCharacters, excludedIds, random) ??
+      (actualCharacterId === 'lunatic'
+        ? pickFalseIdentity(actualCharacterId, config.scriptCharacters, usedVisibleIds, random)
+        : null);
     if (!falseIdentityId) {
       throw new Error(
         `Cannot safely draft ${actualCharacterId}: the script has no unused valid false identity.`,
@@ -141,24 +139,38 @@ export function maskDraftOfferIdentities(
     mapping[falseIdentityId] = actualCharacterId;
     return falseIdentityId;
   };
-  const forcedHiddenCharacterId = offer.offeredCharacterIds.find(
-    (characterId) => falseIdentityTypes(characterId) !== null,
-  );
+  // Ordinary Lunatic offers stay mixed; only an explicit all-Lunatic offer is all-fake.
   if (forcedHiddenCharacterId) {
+    const identityCount =
+      forcedHiddenCharacterId === 'lunatic'
+        ? new Set(
+            config.scriptCharacters
+              .filter((character) => character.type === CharacterType.Demon)
+              .map((character) => character.id),
+          ).size
+        : actualIds.length;
+    const offeredIds = offer.offeredCharacterIds.slice(0, Math.max(1, identityCount));
     return {
-      offeredCharacterIds: offer.offeredCharacterIds.map(() =>
-        toVisibleId(forcedHiddenCharacterId),
-      ),
-      mulliganCharacterId: offer.mulliganCharacterId ? toVisibleId(forcedHiddenCharacterId) : null,
+      offeredCharacterIds: offeredIds.map(() => toVisibleId(forcedHiddenCharacterId)),
+      mulliganCharacterId:
+        offer.mulliganCharacterId && identityCount > offeredIds.length
+          ? toVisibleId(forcedHiddenCharacterId)
+          : null,
       rolledCharacterTypes: [...offer.rolledCharacterTypes],
       legalCandidateCount,
       actualCharacterIdsByOfferedId: mapping,
     };
   }
 
+  const lunaticIdentityId = actualIds.includes('lunatic') ? toVisibleId('lunatic') : undefined;
+  // A Demon used as the decoy cannot also be a real choice in the same offer.
+  const visibleIds = actualIds
+    .filter((id) => id !== lunaticIdentityId)
+    .map((id) => (id === 'lunatic' ? lunaticIdentityId! : toVisibleId(id)));
+  const optionCount = Math.min(offer.offeredCharacterIds.length, visibleIds.length);
   return {
-    offeredCharacterIds: offer.offeredCharacterIds.map(toVisibleId),
-    mulliganCharacterId: offer.mulliganCharacterId ? toVisibleId(offer.mulliganCharacterId) : null,
+    offeredCharacterIds: visibleIds.slice(0, optionCount),
+    mulliganCharacterId: visibleIds[optionCount] ?? null,
     rolledCharacterTypes: [...offer.rolledCharacterTypes],
     legalCandidateCount,
     actualCharacterIdsByOfferedId: Object.keys(mapping).length > 0 ? mapping : undefined,
@@ -305,9 +317,122 @@ function persistedOutsiderCharacterRolls(
 }
 
 export function getHiddenOutsiderRolls(state: CharacterDraftState): CharacterDraftCharacterRoll[] {
-  return persistedOutsiderCharacterRolls(state).filter((roll) =>
-    HIDDEN_OUTSIDER_CHARACTER_IDS.has(roll.characterId),
+  return persistedOutsiderCharacterRolls(state).filter(
+    (roll) =>
+      HIDDEN_OUTSIDER_CHARACTER_IDS.has(roll.characterId) &&
+      !state.entries.some(
+        (entry) =>
+          entry.playerId === roll.playerId &&
+          entry.actualCharacterId !== undefined &&
+          entry.actualCharacterId !== roll.characterId,
+      ),
   );
+}
+
+export function getGameCharacterDraftHiddenCharacterRolls(
+  state: CharacterDraftState,
+): CharacterDraftCharacterRoll[] {
+  const rolls = new Map<string, CharacterDraftCharacterRoll>();
+  const addRoll = (roll: CharacterDraftCharacterRoll) => {
+    if (falseIdentityTypes(roll.characterId) && !rolls.has(roll.characterId)) {
+      rolls.set(roll.characterId, roll);
+    }
+  };
+  for (const entry of state.entries) {
+    if (entry.actualCharacterId)
+      addRoll({ playerId: entry.playerId, characterId: entry.actualCharacterId });
+  }
+  for (const entry of state.entries) {
+    if (entry.actualCharacterId) continue;
+    for (const characterId of Object.values(entry.offer.actualCharacterIdsByOfferedId ?? {})) {
+      addRoll({ playerId: entry.playerId, characterId });
+    }
+  }
+  for (const roll of [state.marionetteRoll, ...getHiddenOutsiderRolls(state)]) {
+    if (
+      roll &&
+      !state.entries.some((entry) => entry.playerId === roll.playerId && entry.actualCharacterId)
+    ) {
+      addRoll(roll);
+    }
+  }
+  return [...rolls.values()];
+}
+
+function offerIncludesLunatic(offer: CharacterDraftOfferSnapshot): boolean {
+  return Object.values(offer.actualCharacterIdsByOfferedId ?? {}).includes('lunatic');
+}
+
+function reconcileOfferedLunaticRolls(
+  state: CharacterDraftState,
+  previousState: CharacterDraftState,
+): CharacterDraftState {
+  const currentEntry = state.entries.find((entry) => entry.playerId === state.activePlayerId)!;
+  const committedLunatic = state.entries.find((entry) => entry.actualCharacterId === 'lunatic');
+  const previousLunatic = getGameCharacterDraftHiddenCharacterRolls(previousState).find(
+    (roll) => roll.characterId === 'lunatic' && roll.playerId !== state.activePlayerId,
+  );
+  const lunaticPlayerId =
+    committedLunatic?.playerId ??
+    (offerIncludesLunatic(currentEntry.offer) ? currentEntry.playerId : previousLunatic?.playerId);
+  const existingRolls = persistedOutsiderCharacterRolls(state);
+  const rolls = existingRolls.filter((roll) => roll.characterId !== 'lunatic');
+  const entries = state.entries.filter(
+    (entry) =>
+      entry.actualCharacterId ||
+      !offerIncludesLunatic(entry.offer) ||
+      entry.playerId === lunaticPlayerId,
+  );
+  if (state.setupMode === DraftSetupMode.Legion) return { ...state, entries };
+  let plannedCharacterTypes = state.plannedCharacterTypes;
+  if (lunaticPlayerId) {
+    rolls.push({ playerId: lunaticPlayerId, characterId: 'lunatic' });
+    if (
+      plannedCharacterTypes &&
+      !currentEntry.actualCharacterId &&
+      lunaticPlayerId === currentEntry.playerId
+    ) {
+      const { playerId, offer } = currentEntry;
+      const previousPrimaryType = plannedCharacterTypes[playerId]?.[0];
+      const displacedPlayerId = state.playerOrder.find(
+        (id) =>
+          id !== playerId &&
+          plannedCharacterTypes?.[id]?.[0] === CharacterType.Outsider &&
+          !state.entries.some((entry) => entry.playerId === id && entry.actualCharacterId) &&
+          !rolls.some(
+            (roll) => roll.playerId === id && HIDDEN_OUTSIDER_CHARACTER_IDS.has(roll.characterId),
+          ),
+      );
+      if (
+        previousPrimaryType &&
+        previousPrimaryType !== CharacterType.Outsider &&
+        displacedPlayerId
+      ) {
+        const previousTypes = plannedCharacterTypes[displacedPlayerId]!;
+        plannedCharacterTypes = {
+          ...plannedCharacterTypes,
+          [displacedPlayerId]: [
+            previousPrimaryType,
+            ...previousTypes.filter((type) => type !== previousPrimaryType),
+          ].slice(0, previousTypes.length),
+        };
+      }
+      plannedCharacterTypes = {
+        ...plannedCharacterTypes,
+        [playerId]: [
+          CharacterType.Outsider,
+          ...offer.rolledCharacterTypes.filter((type) => type !== CharacterType.Outsider),
+        ],
+      };
+    }
+  }
+  return {
+    ...state,
+    entries,
+    plannedCharacterTypes,
+    outsiderHiddenRoll: undefined,
+    outsiderCharacterRolls: rolls,
+  };
 }
 
 function withOutsiderCharacterRolls(
@@ -324,7 +449,7 @@ function withOutsiderCharacterRolls(
     (playerId) => state.plannedCharacterTypes?.[playerId]?.[0] === CharacterType.Outsider,
   );
   const targetRollCount = Math.min(
-    getDraftExpectedCharacterCounts(state, config.playerCount).outsiders,
+    getDraftExpectedCharacterCounts(state, config.playerCount, config.scriptCharacters).outsiders,
     outsiderCharacterIds.length,
   );
   if (targetRollCount === 0) return state;
@@ -379,6 +504,7 @@ function withHiddenCharacterRolls(
   config: DraftSessionConfig,
   random: DraftRandomSource,
 ): CharacterDraftState {
+  if (state.setupMode === DraftSetupMode.Legion) return state;
   return withOutsiderCharacterRolls(withMarionetteRoll(state, config, random), config, random);
 }
 
@@ -437,17 +563,58 @@ function rollEarlyDemonCharacterId(
 export function getDraftExpectedCharacterCounts(
   state: CharacterDraftState,
   playerCount: number,
+  scriptCharacters: readonly DraftCharacter[],
 ): AdaptiveTargets {
   const selectedCharacterIds = committedCharacterIds(state);
   const setupCharacterId = SETUP_MODE_CHARACTER_IDS[state.setupMode];
   if (setupCharacterId && !selectedCharacterIds.includes(setupCharacterId)) {
     selectedCharacterIds.push(setupCharacterId);
   }
-  return calculateAdaptiveTargets(playerCount, selectedCharacterIds, {
+  const adaptive = calculateAdaptiveTargets(playerCount, selectedCharacterIds, {
     variableModifierValues: state.variableModifierValues,
     xaanX: state.variableModifierValues?.xaan,
     extraVillageIdiots: Math.max(0, (state.characterCopyTargets?.villageidiot ?? 1) - 1),
   });
+  const actualCounts = new Map<DraftableCharacterType, number>();
+  for (const id of committedCharacterIds(state)) {
+    const type = scriptCharacters.find((character) => character.id === id)?.type;
+    if (type) actualCounts.set(type, (actualCounts.get(type) ?? 0) + 1);
+  }
+  const exceedsTarget = (
+    [
+      [CharacterType.Townsfolk, adaptive.townsfolk],
+      [CharacterType.Outsider, adaptive.outsiders],
+      [CharacterType.Minion, adaptive.minions],
+      [CharacterType.Demon, adaptive.demons],
+    ] as const
+  ).some(([type, target]) => (actualCounts.get(type) ?? 0) > target);
+  const completion =
+    state.baseCounts || exceedsTarget
+      ? getLegalDraftCompletionCounts({
+          playerCount,
+          scriptCharacters,
+          committedCharacterIds: committedCharacterIds(state),
+          setupMode: state.setupMode,
+          variableModifierValues: state.variableModifierValues,
+          characterCopyTargets: state.characterCopyTargets,
+          baseCounts: state.baseCounts,
+        })
+      : undefined;
+  return completion
+    ? {
+        ...adaptive,
+        townsfolk: completion.Townsfolk,
+        outsiders: completion.Outsider,
+        minions: completion.Minion,
+        demons: completion.Demon,
+        total: playerCount,
+      }
+    : adaptive;
+}
+
+function legionGoodCount(state: CharacterDraftState, playerCount: number): number {
+  const counts = state.baseCounts ?? getDefaultDraftCounts(playerCount, DraftSetupMode.Legion);
+  return counts.Townsfolk + counts.Outsider;
 }
 
 export function replanGameCharacterDraftTypes(
@@ -466,7 +633,7 @@ export function replanGameCharacterDraftTypes(
     (playerId) => !resolvedPlayerIds.has(playerId),
   );
   if (state.setupMode === DraftSetupMode.Legion) {
-    const goodCount = getLegionGoodCount(config.playerCount);
+    const goodCount = legionGoodCount(state, config.playerCount);
     const legionCount = config.playerCount - goodCount;
     const selectedCharacterIds = committedCharacterIds(state);
     const incompatibleEvilCharacterId = selectedCharacterIds.find((id) => {
@@ -565,9 +732,14 @@ export function replanGameCharacterDraftTypes(
           setupMode: config.setupMode,
           variableModifierValues: state.variableModifierValues,
           characterCopyTargets: state.characterCopyTargets,
+          baseCounts: state.baseCounts,
         })
       : undefined;
-  const expected = getDraftExpectedCharacterCounts(state, config.playerCount);
+  const expected = getDraftExpectedCharacterCounts(
+    state,
+    config.playerCount,
+    config.scriptCharacters,
+  );
   const remainingByType = new Map<DraftableCharacterType, number>([
     [CharacterType.Townsfolk, completionCounts?.Townsfolk ?? expected.townsfolk],
     [CharacterType.Outsider, completionCounts?.Outsider ?? expected.outsiders],
@@ -626,6 +798,7 @@ export function updateGameCharacterDraftSetup(
   updates: {
     variableModifierValues?: Record<string, number>;
     characterCopyTargets?: Record<string, number>;
+    baseCounts?: DraftCompletionCounts | null;
   },
   random: DraftRandomSource = Math.random,
 ): CharacterDraftState {
@@ -633,12 +806,46 @@ export function updateGameCharacterDraftSetup(
     ...config,
     variableModifierValues: updates.variableModifierValues ?? state.variableModifierValues,
     characterCopyTargets: updates.characterCopyTargets ?? state.characterCopyTargets,
+    baseCounts: updates.baseCounts === null ? undefined : (updates.baseCounts ?? state.baseCounts),
   };
+  if (updates.baseCounts !== undefined) {
+    if (nextConfig.baseCounts && !isValidDraftCounts(nextConfig.baseCounts, config.playerCount)) {
+      throw new Error(
+        'Character counts must be non-negative whole numbers totaling the player count.',
+      );
+    }
+    const reservedIds = [
+      ...(state.marionetteRoll?.characterId === 'marionette' ? [state.marionetteRoll] : []),
+      ...getHiddenOutsiderRolls(state),
+    ].filter(
+      (roll) =>
+        !state.entries.some((entry) => entry.playerId === roll.playerId && entry.actualCharacterId),
+    );
+    if (
+      !hasLegalDraftCompletion({
+        ...nextConfig,
+        setupMode: state.setupMode,
+        committedCharacterIds: [
+          ...committedCharacterIds(state),
+          ...reservedIds.map((roll) => roll.characterId),
+        ],
+      })
+    ) {
+      throw new Error(
+        'These counts cannot complete the draft with its selected and reserved characters.',
+      );
+    }
+  }
   return withHiddenCharacterRolls(
     replanGameCharacterDraftTypes(
       {
         ...state,
         ...updates,
+        baseCounts: nextConfig.baseCounts,
+        status: state.status === 'complete' ? 'complete' : 'drafting',
+        blockedReason: undefined,
+        entries: state.entries.filter((entry) => entry.actualCharacterId !== undefined),
+        activePlayerId: undefined,
         revision: state.revision + 1,
       },
       nextConfig,
@@ -668,6 +875,7 @@ export function createGameCharacterDraft(
     characterCopyTargets: config.characterCopyTargets
       ? { ...config.characterCopyTargets }
       : undefined,
+    baseCounts: config.baseCounts ? { ...config.baseCounts } : undefined,
     entries: [],
     blockedReason: session.blockedReason,
     revision: 1,
@@ -731,9 +939,13 @@ export function upgradeLegacyGameCharacterDraft(
     }
     return state;
   }
-  if (state.status !== 'drafting') return state;
+  if (state.status !== 'drafting' || state.setupMode === DraftSetupMode.Legion) return state;
 
-  const expected = getDraftExpectedCharacterCounts(state, config.playerCount);
+  const expected = getDraftExpectedCharacterCounts(
+    state,
+    config.playerCount,
+    config.scriptCharacters,
+  );
   if (
     state.outsiderHiddenRoll !== undefined &&
     state.outsiderCharacterRolls === undefined &&
@@ -792,7 +1004,7 @@ function hasValidLegionPlans(state: CharacterDraftState, config: DraftSessionCon
   );
   const remainingLegionCount =
     playerCount -
-    getLegionGoodCount(playerCount) -
+    legionGoodCount(state, playerCount) -
     state.entries.filter((entry) => entry.actualCharacterId === 'legion').length;
   let plannedLegionCount = 0;
 
@@ -834,6 +1046,7 @@ function configForDraftPlayer(
   config: DraftSessionConfig,
   playerId: PlayerId,
   earlyDemonCharacterId?: string,
+  rerollCharacterTypes = false,
 ): DraftSessionConfig {
   const controlledMarionetteRoll = state.marionetteRoll;
   const receivesMarionette =
@@ -847,6 +1060,11 @@ function configForDraftPlayer(
   const receivesForcedLegion =
     state.setupMode === DraftSetupMode.Legion &&
     state.plannedCharacterTypes?.[playerId]?.[0] === CharacterType.Demon;
+  const isLegionGoodPlayer = state.setupMode === DraftSetupMode.Legion && !receivesForcedLegion;
+  const completedGoodCount = state.entries.filter((entry) => {
+    const type = config.scriptCharacters.find(({ id }) => id === entry.actualCharacterId)?.type;
+    return type === CharacterType.Townsfolk || type === CharacterType.Outsider;
+  }).length;
   const forcedCharacterId = receivesForcedLegion
     ? 'legion'
     : receivesMarionette
@@ -854,11 +1072,15 @@ function configForDraftPlayer(
       : receivesOutsiderHiddenCharacter
         ? controlledOutsiderRoll.characterId
         : undefined;
+  const canRerollLunatic =
+    rerollCharacterTypes && !forcedCharacterId && state.setupMode !== DraftSetupMode.Legion;
   const excludedCharacterIds = [
     ...(controlledMarionetteRoll && !receivesMarionette ? ['marionette'] : []),
     ...(hasControlledOutsiderRoll
       ? [...HIDDEN_OUTSIDER_CHARACTER_IDS].filter(
-          (characterId) => controlledOutsiderRoll?.characterId !== characterId,
+          (characterId) =>
+            controlledOutsiderRoll?.characterId !== characterId &&
+            !(characterId === 'lunatic' && canRerollLunatic),
         )
       : []),
   ];
@@ -874,9 +1096,20 @@ function configForDraftPlayer(
     ...controlledOutsiderRolls
       .filter((roll) => roll.playerId !== playerId && !resolvedPlayerIds.has(roll.playerId))
       .map((roll) => roll.characterId),
+    ...(!rerollCharacterTypes &&
+    state.entries.some(
+      (entry) =>
+        entry.playerId !== playerId &&
+        !entry.actualCharacterId &&
+        offerIncludesLunatic(entry.offer),
+    )
+      ? ['lunatic']
+      : []),
   ].filter((characterId): characterId is string => characterId !== undefined);
   const legionTransitionWindow = getLegionGoodCount(config.playerCount);
   const isEarlyLegionDecisionWindow =
+    forcedCharacterId === undefined &&
+    state.baseCounts === undefined &&
     state.setupMode === DraftSetupMode.Standard &&
     state.entries.filter((entry) => entry.actualCharacterId).length <= legionTransitionWindow &&
     !hasRolledNonLegionEvil(state, config) &&
@@ -927,6 +1160,7 @@ function configForDraftPlayer(
           .filter(
             (character) =>
               character.id !== offeredEarlyDemonId &&
+              !(character.id === 'lunatic' && canRerollLunatic) &&
               (character.type === CharacterType.Minion ||
                 character.type === CharacterType.Demon ||
                 NON_LEGION_SETUP_CHARACTER_IDS.includes(
@@ -937,31 +1171,63 @@ function configForDraftPlayer(
           .map((character) => character.id)
       : [];
 
+  // Weight the remaining type distribution, not just the number of types on the script.
+  const typeMultipliers =
+    config.typeMultipliers &&
+    state.presentationMode !== DraftPresentationMode.Open &&
+    state.setupMode !== DraftSetupMode.Legion
+      ? Object.fromEntries(
+          DRAFTABLE_TYPES.map((type) => {
+            const remainingCount = state.playerOrder.filter(
+              (id) => !resolvedPlayerIds.has(id) && state.plannedCharacterTypes?.[id]?.[0] === type,
+            ).length;
+            return [type, (config.typeMultipliers?.[type] ?? 1) * Math.max(1, remainingCount)];
+          }),
+        )
+      : config.typeMultipliers;
+
   return {
     ...config,
+    typeMultipliers,
     setupMode: state.setupMode,
-    preferredCharacterId: offeredEarlyDemonId,
+    baseCounts: state.baseCounts,
+    variableModifierValues: state.variableModifierValues,
+    characterCopyTargets: state.characterCopyTargets,
+    legionGoodOutsiderChance: isLegionGoodPlayer
+      ? completedGoodCount === 0
+        ? 0
+        : completedGoodCount === 1
+          ? 0.15
+          : 1 / 3
+      : undefined,
+    preferredCharacterId: config.typeMultipliers ? undefined : offeredEarlyDemonId,
     randomizePreferredCharacterPosition: offeredEarlyDemonId !== undefined || undefined,
     additionalLegalCandidateIds: canOfferLegionTransition ? ['legion'] : undefined,
-    plannedCharacterTypes: offeredEarlyDemonId
-      ? legionTransitionTypes
-      : protectsPotentialLegionGoodPlayer
-        ? DRAFTABLE_TYPES.filter(
-            (type) =>
-              (type === CharacterType.Townsfolk || type === CharacterType.Outsider) &&
-              config.scriptCharacters.some((character) => character.type === type),
-          )
-        : state.presentationMode === DraftPresentationMode.Open &&
-            state.setupMode !== DraftSetupMode.Legion
-          ? undefined
-          : state.plannedCharacterTypes?.[playerId],
+    plannedCharacterTypes:
+      (config.typeMultipliers || rerollCharacterTypes) &&
+      !forcedCharacterId &&
+      state.setupMode !== DraftSetupMode.Legion
+        ? undefined
+        : offeredEarlyDemonId
+          ? legionTransitionTypes
+          : protectsPotentialLegionGoodPlayer
+            ? DRAFTABLE_TYPES.filter(
+                (type) =>
+                  (type === CharacterType.Townsfolk || type === CharacterType.Outsider) &&
+                  config.scriptCharacters.some((character) => character.type === type),
+              )
+            : state.presentationMode === DraftPresentationMode.Open &&
+                state.setupMode !== DraftSetupMode.Legion
+              ? undefined
+              : state.plannedCharacterTypes?.[playerId],
     forcedCharacterId,
     repeatForcedCharacterAcrossOffer: receivesForcedLegion || undefined,
     excludedCharacterIds:
       excludedCharacterIds.length + legionTransitionExclusions.length > 0
         ? [...excludedCharacterIds, ...legionTransitionExclusions]
         : undefined,
-    reservedCharacterIds: reservedCharacterIds.length > 0 ? reservedCharacterIds : undefined,
+    reservedCharacterIds:
+      reservedCharacterIds.length > 0 ? [...new Set(reservedCharacterIds)] : undefined,
   };
 }
 
@@ -982,6 +1248,19 @@ export function selectGameCharacterDraftPlayer(
   const stateWithPlans =
     ensuredState === state ? state : withHiddenCharacterRolls(ensuredState, config, random);
   if (stateWithPlans.status === 'blocked') return stateWithPlans;
+  const cachedEntry = stateWithPlans.entries.find((entry) => entry.playerId === playerId);
+  const cachedLegionIsStale =
+    cachedEntry &&
+    stateWithPlans.setupMode === DraftSetupMode.Standard &&
+    hasRolledNonLegionEvil(stateWithPlans, config) &&
+    [...cachedEntry.offer.offeredCharacterIds, cachedEntry.offer.mulliganCharacterId].some(
+      (id) => id === 'legion' && actualCharacterIdForOffer(cachedEntry, id) === 'legion',
+    );
+  if (cachedEntry && !cachedLegionIsStale) {
+    return stateWithPlans.activePlayerId === playerId
+      ? stateWithPlans
+      : { ...stateWithPlans, activePlayerId: playerId, revision: state.revision + 1 };
+  }
   const earlyDemonCharacterId =
     stateWithPlans.setupMode === DraftSetupMode.Standard &&
     stateWithPlans.entries.filter((entry) => entry.actualCharacterId).length <=
@@ -1028,10 +1307,7 @@ export function selectGameCharacterDraftPlayer(
       ...stateWithPlans,
       activePlayerId: playerId,
       entries: [
-        ...stateWithPlans.entries.filter(
-          (candidate) =>
-            candidate.selectedCharacterId !== undefined && candidate.resolution !== undefined,
-        ),
+        ...stateWithPlans.entries.filter((candidate) => candidate.playerId !== playerId),
         entry,
       ],
       legionEliminated:
@@ -1099,7 +1375,7 @@ export function resolveGameCharacterDraft(
   const resolvedState = withResolvedTurn(
     {
       ...state,
-      entries,
+      entries: entries.filter((entry) => entry.actualCharacterId !== undefined),
       setupMode,
       marionetteRoll: setupMode === DraftSetupMode.Legion ? undefined : state.marionetteRoll,
       outsiderHiddenRoll:
@@ -1118,6 +1394,127 @@ export function resolveGameCharacterDraft(
   );
 }
 
+export function forceGameCharacterDraftLunaticOffer(
+  state: CharacterDraftState,
+  config: DraftSessionConfig,
+  random: DraftRandomSource = Math.random,
+): CharacterDraftState {
+  const currentEntry = state.entries.find((entry) => entry.playerId === state.activePlayerId);
+  if (state.status !== 'drafting' || !currentEntry || currentEntry.actualCharacterId) {
+    throw new Error('The game draft does not have an unresolved active player.');
+  }
+  const hasLunaticOffer = [
+    ...currentEntry.offer.offeredCharacterIds,
+    ...(currentEntry.offer.mulliganCharacterId ? [currentEntry.offer.mulliganCharacterId] : []),
+  ].some((id) => actualCharacterIdForOffer(currentEntry, id) === 'lunatic');
+  const hasLunaticReservation = getHiddenOutsiderRolls(state).some(
+    (roll) => roll.playerId === currentEntry.playerId && roll.characterId === 'lunatic',
+  );
+  if (!hasLunaticOffer && !hasLunaticReservation) {
+    throw new Error('This player does not have a secretly rolled Lunatic.');
+  }
+  const playerConfig = configForDraftPlayer(state, config, currentEntry.playerId);
+  if (
+    !hasLegalDraftCompletion({
+      playerCount: config.playerCount,
+      scriptCharacters: config.scriptCharacters,
+      setupMode: state.setupMode,
+      baseCounts: state.baseCounts,
+      variableModifierValues: state.variableModifierValues,
+      characterCopyTargets: state.characterCopyTargets,
+      committedCharacterIds: [
+        ...committedCharacterIds(state),
+        'lunatic',
+        ...(playerConfig.reservedCharacterIds ?? []),
+      ],
+    })
+  ) {
+    throw new Error('Lunatic no longer leaves a legal completion for this player.');
+  }
+  const demonCount = new Set(
+    config.scriptCharacters
+      .filter((character) => character.type === CharacterType.Demon)
+      .map((character) => character.id),
+  ).size;
+  if (demonCount === 0) {
+    throw new Error('Cannot safely draft lunatic: the script has no Demon false identity.');
+  }
+  const offer = maskDraftOfferIdentities(
+    {
+      offeredCharacterIds: Array.from({ length: Math.min(3, demonCount) }, () => 'lunatic'),
+      mulliganCharacterId: demonCount > 3 ? 'lunatic' : null,
+      rolledCharacterTypes: currentEntry.offer.rolledCharacterTypes,
+    },
+    1,
+    playerConfig,
+    committedCharacterIds(state),
+    random,
+  );
+  offer.unforcedLunaticOffer = currentEntry.offer.unforcedLunaticOffer ?? currentEntry.offer;
+  return {
+    ...state,
+    entries: state.entries.map((entry) => (entry === currentEntry ? { ...entry, offer } : entry)),
+    legionEliminated: state.legionEliminated || offerShowsNonLegionEvil(offer, config),
+    blockedReason: undefined,
+    revision: state.revision + 1,
+  };
+}
+
+export function isGameCharacterDraftLunaticDemonsForced(
+  offer: CharacterDraftOfferSnapshot,
+): boolean {
+  if (offer.unforcedLunaticOffer) return true;
+  const ids = [
+    ...offer.offeredCharacterIds,
+    ...(offer.mulliganCharacterId ? [offer.mulliganCharacterId] : []),
+  ];
+  return (
+    ids.length > 1 && ids.every((id) => offer.actualCharacterIdsByOfferedId?.[id] === 'lunatic')
+  );
+}
+
+export function setGameCharacterDraftLunaticDemonsForced(
+  state: CharacterDraftState,
+  config: DraftSessionConfig,
+  forced: boolean,
+  random: DraftRandomSource = Math.random,
+): CharacterDraftState {
+  if (forced) return forceGameCharacterDraftLunaticOffer(state, config, random);
+  const entry = state.entries.find((entry) => entry.playerId === state.activePlayerId);
+  if (state.status !== 'drafting' || !entry || entry.actualCharacterId) {
+    throw new Error('The game draft does not have an unresolved active player.');
+  }
+  let unforcedOffer = entry.offer.unforcedLunaticOffer;
+  if (!unforcedOffer && isGameCharacterDraftLunaticDemonsForced(entry.offer)) {
+    const playerConfig = configForDraftPlayer(state, config, entry.playerId);
+    const unforcedConfig = {
+      ...playerConfig,
+      forcedCharacterId: 'lunatic',
+      plannedCharacterTypes: entry.offer.rolledCharacterTypes,
+      legionGoodOutsiderChance: state.setupMode === DraftSetupMode.Legion ? 1 : undefined,
+      excludedCharacterIds: playerConfig.excludedCharacterIds?.filter((id) => id !== 'lunatic'),
+    };
+    const session = regenerateDraftOffer(toSessionState(state), unforcedConfig, random);
+    if (!session.currentOffer)
+      throw new Error(session.blockedReason ?? 'The Lunatic offer could not be restored.');
+    unforcedOffer = maskDraftOfferIdentities(
+      session.currentOffer,
+      session.legalCandidateIds.length,
+      unforcedConfig,
+      session.committedCharacterIds,
+      random,
+    );
+  }
+  if (!unforcedOffer) return state;
+  return {
+    ...state,
+    entries: state.entries.map((candidate) =>
+      candidate === entry ? { ...entry, offer: unforcedOffer } : candidate,
+    ),
+    revision: state.revision + 1,
+  };
+}
+
 export function regenerateGameCharacterDraftOffer(
   state: CharacterDraftState,
   config: DraftSessionConfig,
@@ -1125,7 +1522,17 @@ export function regenerateGameCharacterDraftOffer(
 ): CharacterDraftState {
   const activePlayerId = state.activePlayerId;
   if (!activePlayerId) throw new Error('The game draft does not have an active player.');
-  const stateForOffer = ensureGameCharacterDraftPlans(state, config, random);
+  const plannedState = ensureGameCharacterDraftPlans(state, config, random);
+  const stateForOffer =
+    state.setupMode === DraftSetupMode.Legion
+      ? plannedState
+      : {
+          ...plannedState,
+          outsiderHiddenRoll: undefined,
+          outsiderCharacterRolls: persistedOutsiderCharacterRolls(plannedState).filter(
+            (roll) => roll.characterId !== 'lunatic',
+          ),
+        };
   if (stateForOffer.status === 'blocked') return stateForOffer;
   const earlyDemonCharacterId =
     stateForOffer.setupMode === DraftSetupMode.Standard &&
@@ -1140,6 +1547,7 @@ export function regenerateGameCharacterDraftOffer(
     config,
     activePlayerId,
     earlyDemonCharacterId,
+    true,
   );
   const nextSession = regenerateDraftOffer(toSessionState(stateForOffer), playerConfig, random);
   const currentOffer = nextSession.currentOffer;
@@ -1176,17 +1584,31 @@ export function regenerateGameCharacterDraftOffer(
       error,
     );
   }
-  return {
-    ...stateForOffer,
-    entries,
-    legionEliminated:
-      state.legionEliminated ||
-      (previousEntry ? offerShowsNonLegionEvil(previousEntry.offer, config) : false) ||
-      offerShowsNonLegionEvil(
-        entries.find((entry) => entry.playerId === activePlayerId)!.offer,
-        config,
-      ),
-    blockedReason: nextSession.blockedReason,
-    revision: state.revision + 1,
-  };
+  const regenerated = reconcileOfferedLunaticRolls(
+    {
+      ...stateForOffer,
+      entries,
+      legionEliminated:
+        state.legionEliminated ||
+        (previousEntry ? offerShowsNonLegionEvil(previousEntry.offer, config) : false) ||
+        offerShowsNonLegionEvil(
+          entries.find((entry) => entry.playerId === activePlayerId)!.offer,
+          config,
+        ),
+      blockedReason: nextSession.blockedReason,
+      revision: state.revision + 1,
+    },
+    state,
+  );
+  const regeneratedOffer = regenerated.entries.find(
+    (entry) => entry.playerId === activePlayerId,
+  )!.offer;
+  return previousEntry &&
+    isGameCharacterDraftLunaticDemonsForced(previousEntry.offer) &&
+    offerIncludesLunatic(regeneratedOffer)
+    ? {
+        ...forceGameCharacterDraftLunaticOffer(regenerated, config, random),
+        revision: regenerated.revision,
+      }
+    : regenerated;
 }

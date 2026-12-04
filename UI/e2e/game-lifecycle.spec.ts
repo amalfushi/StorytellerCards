@@ -2,6 +2,7 @@ import { test, expect } from '@playwright/test';
 import type { APIRequestContext, Page } from '@playwright/test';
 import { fileURLToPath } from 'url';
 import path from 'path';
+import { readFile } from 'fs/promises';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -302,6 +303,196 @@ test.describe('Game Lifecycle', () => {
     expect(startedGame.currentPhase).toBe('Night');
   });
 
+  test('regenerates declined Lunatic offers and persists a forced Lunatic Demon mulligan', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 430, height: 932 });
+    await createAndOpenSession(page, 'Forced Lunatic Draft Test');
+    await page.locator('input[type="file"]').setInputFiles({
+      name: 'forced-lunatic-test.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(
+        JSON.stringify([
+          { id: '_meta', name: 'Forced Lunatic Test', author: 'Integration Test' },
+          'washerwoman',
+          'librarian',
+          'investigator',
+          'chef',
+          'empath',
+          'lunatic',
+          'poisoner',
+          'imp',
+          'po',
+          'pukka',
+          'nodashii',
+        ]),
+      ),
+    });
+    await expect(page.getByText('Forced Lunatic Test')).toBeVisible();
+    await addRosterPlayer(page, 'Player 6', 6);
+    await addRosterPlayer(page, 'Player 7', 7);
+    await page.getByRole('button', { name: /add seats for all players/i }).click();
+    await assignSeat(page, 6, 'Player 6');
+    await assignSeat(page, 7, 'Player 7');
+    await page.getByRole('button', { name: 'New Game' }).click();
+    await page.getByText('Game 1', { exact: true }).click();
+    const gameId = new URL(page.url()).pathname.split('/').pop()!;
+    await page.getByRole('button', { name: 'Select Characters', exact: true }).click();
+    await page.getByRole('button', { name: 'Start character draft' }).click();
+    await page.getByRole('combobox', { name: 'Drafting mode' }).click();
+    await page.getByRole('option', { name: 'Secret two character types' }).click();
+    await page.getByRole('button', { name: 'Advanced character counts' }).click();
+    await page.getByRole('spinbutton', { name: 'Townsfolk expected count' }).fill('4');
+    await page.getByRole('spinbutton', { name: 'Outsider expected count' }).fill('1');
+    await page.getByRole('button', { name: 'Generate draft' }).click();
+    const initial = await readGame(page, gameId);
+    const lunaticPlayerId = initial.characterDraft.outsiderCharacterRolls.find(
+      (roll: { characterId: string }) => roll.characterId === 'lunatic',
+    ).playerId;
+    const firstPlayerId = initial.characterDraft.playerOrder.find(
+      (playerId: string) => playerId !== lunaticPlayerId,
+    );
+    await page.getByTestId(`draft-player-${firstPlayerId}`).click();
+    const warning = page.getByTestId('current-player-hidden-identity-warning');
+    await expect(warning).not.toBeVisible();
+    await page.evaluate(() => {
+      let seed = 42;
+      Math.random = () => {
+        seed = (seed * 1664525 + 1013904223) >>> 0;
+        return seed / 4294967296;
+      };
+    });
+    const regenerateUntilLunatic = async () => {
+      for (let attempt = 0; attempt < 30 && !(await warning.isVisible()); attempt += 1) {
+        await page.getByRole('button', { name: 'Regenerate offer' }).click();
+      }
+    };
+    await regenerateUntilLunatic();
+    await expect(warning).toContainText(/secretly assigns lunatic/i);
+    await expect(page.getByTestId(/^draft-player-hidden-warning-/)).toHaveCount(1);
+    for (let attempt = 0; attempt < 30 && (await warning.isVisible()); attempt += 1) {
+      await page.getByRole('button', { name: 'Regenerate offer' }).click();
+    }
+    await expect(warning).not.toBeVisible();
+    await expect(page.getByTestId(/^draft-player-hidden-warning-/)).toHaveCount(0);
+    await regenerateUntilLunatic();
+    await expect(warning).toContainText(/secretly assigns lunatic/i);
+    await page.getByTestId(`draft-player-${lunaticPlayerId}`).click();
+    await regenerateUntilLunatic();
+    await expect(warning).toContainText(/secretly assigns lunatic/i);
+    await expect(
+      page.getByTestId(`draft-player-hidden-warning-${firstPlayerId}`),
+    ).not.toBeVisible();
+    await expect(page.getByTestId(/^draft-player-hidden-warning-/)).toHaveCount(1);
+    await page.getByTestId(`draft-player-${firstPlayerId}`).click();
+    await regenerateUntilLunatic();
+    await expect(warning).toContainText(/secretly assigns lunatic/i);
+    const firstOfferState = await readGame(page, gameId);
+    const firstOffer = firstOfferState.characterDraft.entries.find(
+      (entry: { playerId: string }) => entry.playerId === firstPlayerId,
+    ).offer;
+    const ordinaryChoiceIndex = firstOffer.offeredCharacterIds.findIndex(
+      (id: string) => !firstOffer.actualCharacterIdsByOfferedId[id],
+    );
+    expect(ordinaryChoiceIndex).toBeGreaterThanOrEqual(0);
+    await page.getByRole('button', { name: /hand device to/i }).click();
+    await page.getByTestId('draft-roll-options').click();
+    await page.getByTestId(`draft-choice-${ordinaryChoiceIndex}`).click();
+    await page.getByRole('button', { name: /confirm and return to storyteller board/i }).click();
+    const declined = await readGame(page, gameId);
+    expect(
+      declined.characterDraft.entries.find(
+        (entry: { playerId: string }) => entry.playerId === firstPlayerId,
+      ).actualCharacterId,
+    ).toBe(firstOffer.offeredCharacterIds[ordinaryChoiceIndex]);
+    await expect(
+      page.getByTestId(`draft-player-hidden-warning-${firstPlayerId}`),
+    ).not.toBeVisible();
+    await page.getByTestId(`draft-player-${lunaticPlayerId}`).click();
+    await expect(warning).not.toBeVisible();
+    await regenerateUntilLunatic();
+    await expect(warning).toContainText(
+      /choosing one of these fake characters secretly assigns lunatic/i,
+    );
+    const normal = await readGame(page, gameId);
+    const normalOffer = normal.characterDraft.entries.find(
+      (entry: { playerId: string }) => entry.playerId === lunaticPlayerId,
+    ).offer;
+    expect(Object.values(normalOffer.actualCharacterIdsByOfferedId)).toEqual(['lunatic']);
+    expect(normalOffer.offeredCharacterIds.length).toBeGreaterThan(0);
+    const forceDemons = page.getByRole('checkbox', { name: 'Force 3x Demons Rolled' });
+    await expect(forceDemons).not.toBeChecked();
+    await forceDemons.scrollIntoViewIfNeeded();
+    expect(await warning.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(
+      true,
+    );
+    await page.screenshot({ path: test.info().outputPath('lunatic-checkbox-off.png') });
+    await forceDemons.check();
+    await page.screenshot({ path: test.info().outputPath('lunatic-checkbox-on.png') });
+    const forced = await readGame(page, gameId);
+    let forcedOffer = forced.characterDraft.entries.find(
+      (entry: { playerId: string }) => entry.playerId === lunaticPlayerId,
+    ).offer;
+    expect(forcedOffer.offeredCharacterIds).toHaveLength(3);
+    expect(new Set([...forcedOffer.offeredCharacterIds, forcedOffer.mulliganCharacterId])).toEqual(
+      new Set(['imp', 'po', 'pukka', 'nodashii']),
+    );
+    expect(new Set(Object.values(forcedOffer.actualCharacterIdsByOfferedId))).toEqual(
+      new Set(['lunatic']),
+    );
+    expect(forced.characterDraft.outsiderCharacterRolls).toEqual(
+      normal.characterDraft.outsiderCharacterRolls,
+    );
+
+    await page.reload();
+    await page.getByRole('button', { name: 'Select Characters', exact: true }).click();
+    await page.getByRole('button', { name: 'Resume character draft' }).click();
+    const restored = await readGame(page, gameId);
+    expect(
+      restored.characterDraft.entries.find(
+        (entry: { playerId: string }) => entry.playerId === lunaticPlayerId,
+      ).offer,
+    ).toEqual(forcedOffer);
+    await expect(forceDemons).toBeChecked();
+    await forceDemons.uncheck();
+    const unforced = await readGame(page, gameId);
+    expect(
+      unforced.characterDraft.entries.find(
+        (entry: { playerId: string }) => entry.playerId === lunaticPlayerId,
+      ).offer,
+    ).toEqual(normalOffer);
+    await forceDemons.check();
+    const forcedAgain = await readGame(page, gameId);
+    forcedOffer = forcedAgain.characterDraft.entries.find(
+      (entry: { playerId: string }) => entry.playerId === lunaticPlayerId,
+    ).offer;
+    await page.getByRole('button', { name: /hand device to/i }).click();
+    await expect(forceDemons).not.toBeVisible();
+    await expect(page.getByTestId('current-player-hidden-identity-warning')).not.toBeVisible();
+    await page.getByTestId('draft-roll-options').click();
+    for (let index = 0; index < 3; index += 1) {
+      await expect(page.getByTestId(`draft-choice-${index}`)).toHaveText(
+        /select (imp|po|pukka|no dashii)/i,
+      );
+    }
+    await page.getByTestId('draft-mulligan').click();
+    await page.getByTestId('confirm-draft-mulligan').click();
+    await page.getByTestId('roll-draft-mulligan').click();
+    await page.getByTestId('accept-draft-mulligan').click();
+    await expect(page.getByTestId('private-draft-confirmation')).not.toContainText('Lunatic');
+    await page.getByRole('button', { name: /confirm and return to storyteller board/i }).click();
+    const resolved = await readGame(page, gameId);
+    expect(
+      resolved.characterDraft.entries.find(
+        (entry: { playerId: string }) => entry.playerId === lunaticPlayerId,
+      ),
+    ).toMatchObject({
+      actualCharacterId: 'lunatic',
+      apparentCharacterId: forcedOffer.mulliganCharacterId,
+      resolution: 'mulligan',
+    });
+  });
+
   test('drafts through private handoff, mulligan, reload, and final assignment', async ({
     page,
   }) => {
@@ -309,7 +500,12 @@ test.describe('Game Lifecycle', () => {
 
     await createAndOpenSession(page, 'Character Draft Test');
     const fixtureFilePath = path.resolve(__dirname, 'fixtures', 'test-script.json');
-    await page.locator('input[type="file"]').setInputFiles(fixtureFilePath);
+    const script = JSON.parse(await readFile(fixtureFilePath, 'utf8'));
+    await page.locator('input[type="file"]').setInputFiles({
+      name: 'test-script.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify([...script, 'recluse'])),
+    });
     await expect(page.getByText('Test Script')).toBeVisible();
 
     await addRosterPlayer(page, 'Player 6', 6);
@@ -322,6 +518,9 @@ test.describe('Game Lifecycle', () => {
     await page.getByText('Game 1', { exact: true }).click();
     await page.getByRole('button', { name: 'Select Characters', exact: true }).click();
     await page.getByRole('button', { name: 'Start character draft' }).click();
+    await page.getByRole('button', { name: 'Advanced character counts' }).click();
+    await page.getByRole('spinbutton', { name: 'Townsfolk expected count' }).fill('4');
+    await page.getByRole('spinbutton', { name: 'Outsider expected count' }).fill('1');
     await page.getByRole('button', { name: 'Generate draft' }).click();
     await page
       .getByRole('button', { name: /Not drafted/ })
@@ -348,6 +547,12 @@ test.describe('Game Lifecycle', () => {
     await page.getByRole('button', { name: 'Resume character draft' }).click();
     await expect(page.getByText('1 of 7 players complete')).toBeVisible();
     await expect(page.getByRole('button', { name: /Not drafted/ })).toHaveCount(6);
+    await expect(page.getByText('Outsider: 1', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Advanced character counts' }).click();
+    await expect(page.getByRole('spinbutton', { name: 'Townsfolk expected count' })).toHaveValue(
+      '4',
+    );
+    await page.getByRole('button', { name: 'Advanced character counts' }).click();
 
     for (let remainingDrafts = 0; remainingDrafts < 7; remainingDrafts += 1) {
       let handoffButton = page.getByRole('button', { name: /Hand device to/ });
@@ -377,6 +582,12 @@ test.describe('Game Lifecycle', () => {
     });
     expect(gameData).not.toBeNull();
     expect(gameData.characterDraft.status).toBe('complete');
+    expect(gameData.characterDraft.baseCounts).toEqual({
+      Townsfolk: 4,
+      Outsider: 1,
+      Minion: 1,
+      Demon: 1,
+    });
     expect(gameData.characterDraft.entries).toHaveLength(7);
     expect(
       gameData.participants.every(

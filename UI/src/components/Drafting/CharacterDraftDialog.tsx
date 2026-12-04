@@ -2,24 +2,32 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import CasinoIcon from '@mui/icons-material/Casino';
 import RefreshIcon from '@mui/icons-material/Refresh';
 import WarningAmberIcon from '@mui/icons-material/WarningAmber';
+import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
+import Accordion from '@mui/material/Accordion';
+import AccordionDetails from '@mui/material/AccordionDetails';
+import AccordionSummary from '@mui/material/AccordionSummary';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Chip from '@mui/material/Chip';
+import Checkbox from '@mui/material/Checkbox';
 import Dialog from '@mui/material/Dialog';
 import DialogActions from '@mui/material/DialogActions';
 import DialogContent from '@mui/material/DialogContent';
 import DialogTitle from '@mui/material/DialogTitle';
 import FormControl from '@mui/material/FormControl';
+import FormControlLabel from '@mui/material/FormControlLabel';
 import InputLabel from '@mui/material/InputLabel';
 import MenuItem from '@mui/material/MenuItem';
 import Select from '@mui/material/Select';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
+import TextField from '@mui/material/TextField';
 import type {
   CharacterDef,
   CharacterDraftSetupMode,
   CharacterDraftState,
+  CharacterDraftCounts,
   PlayerId,
 } from '@/types/index.ts';
 import { CharacterDraftRoller } from '@/components/Drafting/CharacterDraftRoller.tsx';
@@ -27,22 +35,30 @@ import { CharacterIconImage } from '@/components/common/CharacterIconImage.tsx';
 import { getCharacterTypeColor } from '@/components/common/characterTypeColor.ts';
 import {
   DraftPresentationMode,
+  getDefaultDraftTypeMultipliers,
   toDraftCharacters,
   type DraftPick,
   type DraftSessionConfig,
+  type DraftTypeMultipliers,
 } from '@/utils/drafting/draftSession.ts';
 import { DraftSetupMode, isProductionDraftSetupMode } from '@/utils/drafting/draftRules.ts';
 import {
   createGameCharacterDraft,
-  getHiddenOutsiderRolls,
+  getGameCharacterDraftHiddenCharacterRolls,
+  isGameCharacterDraftLunaticDemonsForced,
   getDraftExpectedCharacterCounts,
   regenerateGameCharacterDraftOffer,
   resolveGameCharacterDraft,
   selectGameCharacterDraftPlayer,
+  setGameCharacterDraftLunaticDemonsForced,
   upgradeLegacyGameCharacterDraft,
   updateGameCharacterDraftSetup,
 } from '@/utils/drafting/gameCharacterDraft.ts';
-import { hasLegalDraftCompletion } from '@/utils/drafting/draftFeasibility.ts';
+import {
+  getDefaultDraftCounts,
+  hasLegalDraftCompletion,
+  isValidDraftCounts,
+} from '@/utils/drafting/draftFeasibility.ts';
 
 const SETUP_MODE_LABELS: Readonly<Record<CharacterDraftSetupMode, string>> = {
   standard: 'Standard',
@@ -121,6 +137,10 @@ export function CharacterDraftDialog({
   const [selectionConfirmation, setSelectionConfirmation] =
     useState<DraftSelectionConfirmation | null>(null);
   const [draftError, setDraftError] = useState<string>();
+  const [countEdits, setCountEdits] = useState<CharacterDraftCounts>();
+  const [rollMultipliersByPlayer, setRollMultipliersByPlayer] = useState<
+    Record<PlayerId, DraftTypeMultipliers>
+  >({});
   const draftStateRef = useRef(draftState);
   const upgradedLegacyDraftRef = useRef<CharacterDraftState | undefined>(undefined);
   const isResolvingRef = useRef(false);
@@ -160,17 +180,9 @@ export function CharacterDraftDialog({
       presentationMode: draftState?.presentationMode ?? presentationMode,
       variableModifierValues: draftState?.variableModifierValues,
       characterCopyTargets: draftState?.characterCopyTargets,
+      baseCounts: draftState ? draftState.baseCounts : countEdits,
     }),
-    [
-      draftCharacters,
-      draftState?.characterCopyTargets,
-      draftState?.presentationMode,
-      draftState?.setupMode,
-      draftState?.variableModifierValues,
-      playerIds.length,
-      presentationMode,
-      setupMode,
-    ],
+    [draftCharacters, draftState, countEdits, playerIds.length, presentationMode, setupMode],
   );
 
   useEffect(() => {
@@ -189,6 +201,12 @@ export function CharacterDraftDialog({
   const currentPlayerName = currentEntry
     ? (playerNames[currentEntry.playerId] ?? 'Unknown player')
     : '';
+  const hiddenCharacterRolls = draftState
+    ? getGameCharacterDraftHiddenCharacterRolls(draftState)
+    : [];
+  const rollMultipliers =
+    (currentEntry && rollMultipliersByPlayer[currentEntry.playerId]) ??
+    getDefaultDraftTypeMultipliers(config.setupMode);
   const hiddenIdentityOptions = currentEntry
     ? Object.entries(currentEntry.offer.actualCharacterIdsByOfferedId ?? {}).reduce<
         Array<{
@@ -262,6 +280,7 @@ export function CharacterDraftDialog({
                 [pendingModifierId]: value,
               },
               characterCopyTargets: draftState?.characterCopyTargets,
+              baseCounts: draftState?.baseCounts,
             }),
           )
         : [],
@@ -271,6 +290,7 @@ export function CharacterDraftDialog({
       countMode,
       draftCharacters,
       draftState?.characterCopyTargets,
+      draftState?.baseCounts,
       pendingModifierControl,
       pendingModifierId,
       playerIds.length,
@@ -288,6 +308,7 @@ export function CharacterDraftDialog({
                 committedCharacterIds,
                 setupMode: countMode as DraftSetupMode,
                 variableModifierValues: draftState?.variableModifierValues,
+                baseCounts: draftState?.baseCounts,
                 characterCopyTargets: {
                   ...draftState?.characterCopyTargets,
                   villageidiot: copies,
@@ -301,17 +322,107 @@ export function CharacterDraftDialog({
       draftCharacters,
       draftState?.characterCopyTargets,
       draftState?.variableModifierValues,
+      draftState?.baseCounts,
       needsVillageIdiotTarget,
       playerIds.length,
       villageIdiotCount,
     ],
   );
   const setupTargets = draftState
-    ? getDraftExpectedCharacterCounts(draftState, playerIds.length)
+    ? getDraftExpectedCharacterCounts(draftState, playerIds.length, draftCharacters)
     : null;
+  const editableCounts =
+    countEdits ?? draftState?.baseCounts ?? getDefaultDraftCounts(playerIds.length, countMode);
+  const countsTotal = Object.values(editableCounts).reduce((total, count) => total + count, 0);
+  const validCounts =
+    isValidDraftCounts(editableCounts, playerIds.length) &&
+    (countMode !== 'legion' || (editableCounts.Minion === 0 && editableCounts.Demon > 0));
+
+  const handleApplyCounts = (baseCounts: CharacterDraftCounts | null) => {
+    if (!draftState) return;
+    try {
+      onDraftChange(updateGameCharacterDraftSetup(draftState, config, { baseCounts }));
+      setCountEdits(undefined);
+      setPrivateHandoff(null);
+      setRollMultipliersByPlayer({});
+      setDraftError(undefined);
+    } catch (error) {
+      setDraftError(error instanceof Error ? error.message : 'These counts could not be applied.');
+    }
+  };
+
+  const countEditor = (
+    <Accordion disableGutters>
+      <AccordionSummary expandIcon={<ExpandMoreIcon />}>
+        <Typography>Advanced character counts</Typography>
+      </AccordionSummary>
+      <AccordionDetails>
+        <Stack spacing={2}>
+          <Typography variant="body2" color="text.secondary">
+            Defaults rarely need changing. These are base counts; character setup modifiers still
+            apply. Legion good-type targets adapt to picks while the configured good/evil split
+            stays fixed.
+          </Typography>
+          <Stack direction="row" useFlexGap flexWrap="wrap" gap={1}>
+            {(['Townsfolk', 'Outsider', 'Minion', 'Demon'] as const).map((type) => (
+              <TextField
+                key={type}
+                label={`${type} expected count`}
+                type="number"
+                value={editableCounts[type]}
+                disabled={
+                  draftState?.status === 'complete' || (countMode === 'legion' && type === 'Minion')
+                }
+                slotProps={{ htmlInput: { min: 0, max: playerIds.length, step: 1 } }}
+                sx={{ flex: '1 1 130px' }}
+                onChange={(event) =>
+                  setCountEdits({ ...editableCounts, [type]: Number(event.target.value) })
+                }
+              />
+            ))}
+          </Stack>
+          <Typography variant="body2" color={validCounts ? 'text.secondary' : 'error'}>
+            {countsTotal} of {playerIds.length} players. Counts must be non-negative whole numbers
+            totaling {playerIds.length}.
+            {countMode === 'legion' && ' Legion requires at least one Demon and no Minions.'}
+          </Typography>
+          <Stack direction="row" useFlexGap flexWrap="wrap" gap={1}>
+            {draftState && (
+              <Button
+                onClick={() => handleApplyCounts(editableCounts)}
+                disabled={!validCounts || draftState.status === 'complete' || hasPendingSetupChoice}
+              >
+                Apply character counts
+              </Button>
+            )}
+            <Button
+              disabled={draftState?.status === 'complete'}
+              onClick={() => {
+                if (draftState) handleApplyCounts(null);
+                else setCountEdits(undefined);
+              }}
+            >
+              Reset counts to defaults
+            </Button>
+          </Stack>
+        </Stack>
+      </AccordionDetails>
+    </Accordion>
+  );
 
   const handleStart = () => {
+    setRollMultipliersByPlayer({});
     onDraftChange(createGameCharacterDraft(playerIds, config));
+  };
+
+  const handleRollMultiplier = (type: keyof DraftTypeMultipliers, value: number) => {
+    if (!draftState || !currentEntry) return;
+    const typeMultipliers = { ...rollMultipliers, [type]: value };
+    setRollMultipliersByPlayer((previous) => ({
+      ...previous,
+      [currentEntry.playerId]: typeMultipliers,
+    }));
+    onDraftChange(regenerateGameCharacterDraftOffer(draftState, { ...config, typeMultipliers }));
   };
 
   const handleSelectPlayer = (playerId: PlayerId) => {
@@ -321,6 +432,21 @@ export function CharacterDraftDialog({
     setSelectionConfirmation(null);
     setDraftError(undefined);
     onDraftChange(selectGameCharacterDraftPlayer(draftState, config, playerId));
+  };
+
+  const handleForceLunatic = (checked: boolean) => {
+    if (!draftState) return;
+    try {
+      const forcedDraft = setGameCharacterDraftLunaticDemonsForced(draftState, config, checked);
+      setPrivateHandoff(null);
+      setSelectionConfirmation(null);
+      setDraftError(undefined);
+      onDraftChange(forcedDraft);
+    } catch (error) {
+      setDraftError(
+        error instanceof Error ? error.message : 'The Lunatic offer could not be generated.',
+      );
+    }
   };
 
   const handleModifierValue = (characterId: string, value: number) => {
@@ -373,6 +499,7 @@ export function CharacterDraftDialog({
         resolution,
       );
       onDraftChange(resolvedDraft);
+      setRollMultipliersByPlayer({});
       setDraftError(undefined);
       setSelectionConfirmation({
         playerId: privateHandoff.playerId,
@@ -485,6 +612,12 @@ export function CharacterDraftDialog({
               offer={privateHandoffEntry.offer}
               onChoose={(characterId) => handleResolve(characterId, 'choice')}
               onMulligan={(characterId) => handleResolve(characterId, 'mulligan')}
+              onRoll={() => {
+                setRollMultipliersByPlayer((previous) => ({
+                  ...previous,
+                  [privateHandoffEntry.playerId]: getDefaultDraftTypeMultipliers(config.setupMode),
+                }));
+              }}
             />
           </Box>
         </DialogContent>
@@ -514,7 +647,10 @@ export function CharacterDraftDialog({
                 labelId="game-draft-setup-mode-label"
                 label="Setup mode"
                 value={setupMode}
-                onChange={(event) => setSetupMode(event.target.value as CharacterDraftSetupMode)}
+                onChange={(event) => {
+                  setSetupMode(event.target.value as CharacterDraftSetupMode);
+                  setCountEdits(undefined);
+                }}
               >
                 {availableSetupModes.map((mode) => (
                   <MenuItem key={mode} value={mode}>
@@ -540,7 +676,13 @@ export function CharacterDraftDialog({
                 ))}
               </Select>
             </FormControl>
-            <Button variant="contained" startIcon={<CasinoIcon />} onClick={handleStart}>
+            {countEditor}
+            <Button
+              variant="contained"
+              startIcon={<CasinoIcon />}
+              onClick={handleStart}
+              disabled={!validCounts}
+            >
               Generate draft
             </Button>
           </Stack>
@@ -628,16 +770,9 @@ export function CharacterDraftDialog({
                         entry.apparentCharacterId
                       })`
                     : selectedCharacter?.name;
-                const hasHiddenIdentityOffer = Object.entries(
-                  entry?.offer.actualCharacterIdsByOfferedId ?? {},
-                ).some(
-                  ([apparentCharacterId, actualCharacterId]) =>
-                    apparentCharacterId !== actualCharacterId,
+                const hasHiddenIdentity = hiddenCharacterRolls.some(
+                  (roll) => roll.playerId === playerId,
                 );
-                const hasReservedHiddenIdentity =
-                  (draftState.marionetteRoll?.playerId === playerId &&
-                    draftState.marionetteRoll.characterId === 'marionette') ||
-                  getHiddenOutsiderRolls(draftState).some((roll) => roll.playerId === playerId);
                 return (
                   <Chip
                     key={playerId}
@@ -655,7 +790,7 @@ export function CharacterDraftDialog({
                     }
                     data-testid={`draft-player-${playerId}`}
                     icon={
-                      hasHiddenIdentityOffer || hasReservedHiddenIdentity ? (
+                      hasHiddenIdentity ? (
                         <WarningAmberIcon data-testid={`draft-player-hidden-warning-${playerId}`} />
                       ) : undefined
                     }
@@ -703,6 +838,7 @@ export function CharacterDraftDialog({
                 ))}
               </Stack>
             </Box>
+            {countEditor}
             {draftState.status === 'blocked' && (
               <Alert severity="warning">{draftState.blockedReason}</Alert>
             )}
@@ -711,6 +847,46 @@ export function CharacterDraftDialog({
                 {draftError ??
                   'This private offer expired. Select the player again to generate a fresh offer.'}
               </Alert>
+            )}
+            {currentEntry && draftState.status === 'drafting' && (
+              <Box>
+                <Typography variant="subtitle2" fontWeight={800} gutterBottom>
+                  Roll multipliers
+                </Typography>
+                <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
+                  Nudge character-type odds for this roll without changing legal setups. Changes
+                  regenerate this offer; an undrafted Lunatic may move. Resets after rolling.
+                </Typography>
+                {draftState.setupMode === 'legion' && (
+                  <Typography variant="body2" sx={{ mb: 1 }}>
+                    Legion good drafts favor Townsfolk: first good player all Townsfolk, then a 15%
+                    and 33% chance of one Outsider option. Multipliers adjust that chance; never
+                    more than one Outsider option.
+                  </Typography>
+                )}
+                <Stack direction="row" useFlexGap flexWrap="wrap" gap={1}>
+                  {(['Townsfolk', 'Outsider', 'Minion', 'Demon'] as const).map((type) => (
+                    <FormControl key={type} sx={{ flex: '1 1 130px' }}>
+                      <InputLabel id={`draft-multiplier-${type}-label`}>
+                        {type} multiplier
+                      </InputLabel>
+                      <Select
+                        labelId={`draft-multiplier-${type}-label`}
+                        label={`${type} multiplier`}
+                        value={rollMultipliers[type] ?? 1}
+                        disabled={hasPendingSetupChoice}
+                        onChange={(event) => handleRollMultiplier(type, Number(event.target.value))}
+                      >
+                        {[0.5, 1, 2, 3].map((value) => (
+                          <MenuItem key={value} value={value}>
+                            {value}x
+                          </MenuItem>
+                        ))}
+                      </Select>
+                    </FormControl>
+                  ))}
+                </Stack>
+              </Box>
             )}
             {currentEntry && draftState.status === 'drafting' && (
               <Alert
@@ -722,6 +898,7 @@ export function CharacterDraftDialog({
                 }
                 data-testid="game-draft-current-player"
                 sx={{
+                  flexDirection: { xs: 'column', sm: 'row' },
                   border:
                     hiddenIdentityOptions.length > 0
                       ? '6px solid #ff1744'
@@ -731,6 +908,7 @@ export function CharacterDraftDialog({
                     color: hiddenIdentityOptions.length > 0 ? '#d50000' : undefined,
                     alignItems: 'center',
                   },
+                  '& .MuiAlert-message': { minWidth: 0, width: '100%' },
                 }}
               >
                 <Typography
@@ -764,7 +942,7 @@ export function CharacterDraftDialog({
                       ({ actualCharacterId, actualCharacter, apparentCharacters }) => (
                         <Stack
                           key={actualCharacterId}
-                          direction="row"
+                          direction={{ xs: 'column', sm: 'row' }}
                           spacing={2}
                           alignItems="center"
                           sx={{
@@ -782,7 +960,7 @@ export function CharacterDraftDialog({
                             borderColor="#ff1744"
                             alignment={actualCharacter?.defaultAlignment}
                           />
-                          <Box>
+                          <Box sx={{ minWidth: 0, width: '100%' }}>
                             <Typography variant="h5" fontWeight={1000}>
                               {actualCharacter?.name ?? actualCharacterId}
                             </Typography>
@@ -791,9 +969,38 @@ export function CharacterDraftDialog({
                               {apparentCharacters
                                 .map(({ id, character }) => character?.name ?? id)
                                 .join(', ')}
-                              . Any selection secretly assigns{' '}
+                              .{' '}
+                              {apparentCharacters.length ===
+                              currentEntry.offer.offeredCharacterIds.length +
+                                (currentEntry.offer.mulliganCharacterId ? 1 : 0)
+                                ? 'Any selection secretly assigns '
+                                : 'Choosing one of these fake characters secretly assigns '}
                               {actualCharacter?.name ?? actualCharacterId}.
                             </Typography>
+                            {actualCharacterId === 'lunatic' && (
+                              <>
+                                <FormControlLabel
+                                  disabled={hasPendingSetupChoice}
+                                  control={
+                                    <Checkbox
+                                      checked={isGameCharacterDraftLunaticDemonsForced(
+                                        currentEntry.offer,
+                                      )}
+                                      onChange={(_, checked) => handleForceLunatic(checked)}
+                                      color="warning"
+                                      sx={{ color: '#ffb74d' }}
+                                    />
+                                  }
+                                  label="Force 3x Demons Rolled"
+                                  sx={{ mt: 1 }}
+                                />
+                                <Typography variant="body2" sx={{ mt: 1 }}>
+                                  When checked, offer up to three distinct fake Demons and a Demon
+                                  mulligan when a fourth is available; every choice secretly assigns
+                                  Lunatic. Uncheck to restore the secret character type offer.
+                                </Typography>
+                              </>
+                            )}
                           </Box>
                         </Stack>
                       ),
@@ -830,12 +1037,21 @@ export function CharacterDraftDialog({
           <>
             <Button
               startIcon={<RefreshIcon />}
-              onClick={() => onDraftChange(regenerateGameCharacterDraftOffer(draftState, config))}
+              disabled={hasPendingSetupChoice}
+              onClick={() =>
+                onDraftChange(
+                  regenerateGameCharacterDraftOffer(draftState, {
+                    ...config,
+                    typeMultipliers: rollMultipliersByPlayer[currentEntry.playerId],
+                  }),
+                )
+              }
             >
               Regenerate offer
             </Button>
             <Button
               variant="contained"
+              disabled={hasPendingSetupChoice}
               onClick={() => {
                 if (document.activeElement instanceof HTMLElement) {
                   document.activeElement.blur();

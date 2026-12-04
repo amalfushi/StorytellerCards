@@ -26,6 +26,7 @@ export interface CharacterDraftRollerProps {
   offer: DraftOffer;
   onChoose: (characterId: string) => void;
   onMulligan: (characterId: string) => void;
+  onRoll?: () => void;
 }
 
 type RollerPhase =
@@ -48,6 +49,7 @@ function CharacterDraftRollerOffer({
   offer,
   onChoose,
   onMulligan,
+  onRoll,
 }: CharacterDraftRollerProps) {
   const wheelRefs = useRef<(CharacterWheelHandle | null)[]>([]);
   const mulliganWheelRef = useRef<CharacterWheelHandle | null>(null);
@@ -64,6 +66,7 @@ function CharacterDraftRollerOffer({
 
   const handleRoll = useCallback(async () => {
     if (phase !== 'ready') return;
+    onRoll?.();
     setPhase('spinning');
     await Promise.all(
       offer.offeredCharacterIds.map((characterId, index) =>
@@ -71,7 +74,7 @@ function CharacterDraftRollerOffer({
       ),
     );
     setPhase('choosing');
-  }, [offer.offeredCharacterIds, phase]);
+  }, [offer.offeredCharacterIds, onRoll, phase]);
 
   const handleConfirmMulligan = useCallback(() => {
     if (!offer.mulliganCharacterId) return;
@@ -186,7 +189,9 @@ function CharacterDraftRollerOffer({
           Roll {offer.offeredCharacterIds.length === 1 ? 'your option' : 'your options'}, then{' '}
           {offer.mulliganCharacterId
             ? 'choose one or take the final mulligan.'
-            : 'accept the required character.'}
+            : offer.offeredCharacterIds.length > 1
+              ? 'choose one of the available characters.'
+              : 'accept the required character.'}
         </Typography>
 
         <Box

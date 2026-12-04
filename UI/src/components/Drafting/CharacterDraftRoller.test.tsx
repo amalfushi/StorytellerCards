@@ -90,6 +90,28 @@ describe('CharacterDraftRoller', () => {
     expect(onChoose).toHaveBeenCalledWith('empath');
   });
 
+  it('shows three selectable options without a mulligan when only three characters remain', async () => {
+    const onChoose = vi.fn();
+    const onRoll = vi.fn();
+    render(
+      <CharacterDraftRoller
+        playerName="Player 1"
+        scriptCharacters={characters}
+        offer={{ ...offer, mulliganCharacterId: null }}
+        onChoose={onChoose}
+        onMulligan={vi.fn()}
+        onRoll={onRoll}
+      />,
+    );
+    expect(screen.getAllByTestId('mock-character-wheel')).toHaveLength(3);
+    expect(screen.getByText(/choose one of the available characters/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('draft-roll-options'));
+    fireEvent.click(await screen.findByTestId('draft-choice-2'));
+    expect(onChoose).toHaveBeenCalledWith('baron');
+    expect(onRoll).toHaveBeenCalledOnce();
+    expect(screen.queryByTestId('draft-mulligan')).not.toBeInTheDocument();
+  });
+
   it('requires a final one-column roll before resolving the mulligan', async () => {
     const onMulligan = vi.fn();
     render(

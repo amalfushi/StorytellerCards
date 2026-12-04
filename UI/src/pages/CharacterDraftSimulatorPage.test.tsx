@@ -122,6 +122,9 @@ describe('CharacterDraftSimulatorPage', () => {
       expect(screen.getByTestId('current-player-hidden-identity-warning')).toHaveTextContent(
         new RegExp(hiddenCharacterName, 'i'),
       );
+      expect(screen.getByTestId('current-player-hidden-identity-warning')).toHaveTextContent(
+        new RegExp(`any selection secretly assigns ${hiddenCharacterName}`, 'i'),
+      );
       fireEvent.click(screen.getByRole('button', { name: /hand device to test player 1/i }));
       expect(screen.getByTestId('mock-draft-roller')).toHaveTextContent('Test Player 1');
       expect(

@@ -29,12 +29,12 @@ type Story = StoryObj<typeof meta>;
 /** Standard private player handoff with three unrevealed rolling columns. */
 export const StandardOffer: Story = {};
 
-/** Scarce legal pool with two visible choices and one mandatory mulligan branch. */
+/** Scarce legal pool keeps both remaining characters on visible wheels. */
 export const TwoChoiceOffer: Story = {
   args: {
     offer: {
       offeredCharacterIds: ['grandmother', 'lunatic'],
-      mulliganCharacterId: 'po',
+      mulliganCharacterId: null,
       rolledCharacterTypes: [],
     },
   },
