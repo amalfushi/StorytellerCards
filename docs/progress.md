@@ -73,6 +73,7 @@
 
 - Corrected the Vitest 4 configuration used by the production UI build: coverage settings belong at the top level, and inline projects declare inheritance without the standalone-project helper. Existing coverage thresholds are unchanged.
 - The pre-commit TypeScript gate now uses `tsc -b`, matching the production build and checking both the application and Vite/Vitest configuration projects. The previous `tsc --noEmit` command did not traverse the root solution's project references.
+- Generated coverage reports are excluded from the pre-push source-change filter, preventing coverage-summary-only follow-up pushes from repeatedly running tests and generating another summary. UI source changes still run coverage and Storybook checks.
 - Verified the documented `npm --prefix UI run build` and `npm run test:all` commands: 4445 UI unit tests passing, 3 skipped; API tests passing; 237 Storybook tests passing; 11 lifecycle and 12 cross-device sync Playwright tests passing. No Storybook behavior changes were made.
 
 ## Key Design Decisions

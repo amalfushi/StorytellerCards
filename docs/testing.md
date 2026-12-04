@@ -462,7 +462,7 @@ The git hooks ([`.husky/`](../.husky/)) run **automatically**:
 4. ✅ Runs `go vet` if API files changed
 
 ### Pre-push (on `git push`):
-1. ✅ Detects UI/API file changes
+1. ✅ Detects UI/API source changes, excluding generated `UI/coverage/` reports so a coverage-summary-only follow-up push does not rerun tests and regenerate its own report
 2. ✅ Runs `npm run test:coverage` (all tests + threshold enforcement)
 3. ✅ Auto-commits `coverage-final.json` if changed
 4. ✅ Runs Go tests if API files changed
