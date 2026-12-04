@@ -157,7 +157,7 @@ Quick reference:
 | `cd UI && npm test`              | Run all tests (fast, no coverage)                           |
 | `cd UI && npm run test:watch`    | Watch mode (development)                                    |
 | `cd UI && npm run test:coverage` | Run with coverage report + threshold enforcement (pre-push) |
-| `cd UI && npx tsc --noEmit`      | TypeScript compilation check (0 errors required)            |
+| `cd UI && npx tsc -b`           | TypeScript compilation check for app and tool projects (0 errors required) |
 | `cd UI && npx eslint .`          | Lint check (0 errors required)                              |
 | `cd UI && npx storybook dev`     | Run Storybook for visual testing                            |
 | `npm run test:e2e`               | Playwright E2E — game lifecycle tests                       |
@@ -176,7 +176,7 @@ These run automatically and will block your commit/push if they fail:
 | Hook           | What It Does                                                         | When                                |
 | -------------- | -------------------------------------------------------------------- | ----------------------------------- |
 | **Pre-commit** | `lint-staged` (ESLint fix + Prettier on staged `.ts`/`.tsx` files)   | Every `git commit`                  |
-| **Pre-commit** | `tsc --noEmit` (TypeScript compilation check)                        | Every `git commit` with UI changes  |
+| **Pre-commit** | `tsc -b` (TypeScript compilation of app and tool projects)           | Every `git commit` with UI changes  |
 | **Pre-commit** | `go vet`                                                             | Every `git commit` with API changes |
 | **Pre-push**   | `npm run test:coverage` (all tests + coverage threshold enforcement) | Every `git push`                    |
 | **Pre-push**   | Auto-commits `coverage-summary.json` if changed                      | Every `git push`                    |
@@ -268,7 +268,7 @@ Agents **MUST NOT** mark a task complete or create a PR without completing all d
 ## First Steps on New Machine
 
 1. `npm run install:all` — **mandatory first step**, installs root + UI + API dependencies (see [⚠️ MANDATORY FIRST STEP](#️-mandatory-first-step--run-before-anything-else) above)
-2. `cd UI && npx tsc --noEmit` — check for TypeScript compilation errors
+2. `cd UI && npx tsc -b` — check for TypeScript compilation errors in app and tool projects
 3. `cd UI && npx eslint .` — check for lint errors
 4. `cd UI && npm test` — check test status
 5. `npm run dev` (from `StorytellerCards/`) — run and manually test in browser

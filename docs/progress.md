@@ -1,6 +1,6 @@
 # Storyteller Cards — Progress Tracking
 
-> Last updated: 2026-12-01
+> Last updated: 2026-12-03
 
 ## Milestone Overview
 
@@ -68,6 +68,12 @@
 - Reserved hidden characters take priority over the early Legion decision, so the M46 script cannot block its reserved Lunatic turn.
 - A normal Standard Lunatic pre-roll honors its secret character types and keeps its other legal choices. The Storyteller-only **Force 3x Demons Rolled** checkbox replaces that offer with up to three distinct fake Demons and a fourth-Demon mulligan, all secretly Lunatic, including optional Legion offers. Unchecking restores the exact original offer; both the checkbox and its original offer persist through reload and API synchronization. Older all-fake forced offers are recognized even without an original snapshot; unchecking rebuilds a mixed offer from their saved secret types. Regeneration remains free to roll off Lunatic even when checked. Sparse Demon scripts use every available distinct Demon without blocking, and a decoy never simultaneously means a real Demon in the same offer. Phone-width warnings stack their content without clipping; controls and hidden-role warnings never enter the private handoff.
 - Validation: 4445 UI unit tests passing, 3 skipped; 237 Storybook browser tests passing, including separate Standard and Legion reversible-checkbox interactions; API unit and HTTP JSON roundtrip suites passing, including the saved original Lunatic offer; the private handoff / mulligan / reload / final assignment Playwright scenario passing with a persisted non-default distribution, plus phone-width Lunatic rerolls off/on, transfers between pending players, unique warnings, declined offers, checkbox restoration after reload, and the private fake-Demon mulligan; TypeScript, targeted ESLint, and formatting checks passing.
+
+## Deployment Build Follow-up
+
+- Corrected the Vitest 4 configuration used by the production UI build: coverage settings belong at the top level, and inline projects declare inheritance without the standalone-project helper. Existing coverage thresholds are unchanged.
+- The pre-commit TypeScript gate now uses `tsc -b`, matching the production build and checking both the application and Vite/Vitest configuration projects. The previous `tsc --noEmit` command did not traverse the root solution's project references.
+- Verified the documented `npm --prefix UI run build` and `npm run test:all` commands: 4445 UI unit tests passing, 3 skipped; API tests passing; 237 Storybook tests passing; 11 lifecycle and 12 cross-device sync Playwright tests passing. No Storybook behavior changes were made.
 
 ## Key Design Decisions
 
