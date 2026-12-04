@@ -458,7 +458,7 @@ The git hooks ([`.husky/`](../.husky/)) run **automatically**:
 ### Pre-commit (on `git commit`):
 1. ✅ Detects UI/API file changes
 2. ✅ Runs `lint-staged` (ESLint + Prettier on staged `.ts`/`.tsx` files)
-3. ✅ Runs `tsc --noEmit` (TypeScript compilation check)
+3. ✅ Runs `tsc -b` (TypeScript compilation of the app and tool projects, matching the production build)
 4. ✅ Runs `go vet` if API files changed
 
 ### Pre-push (on `git push`):
@@ -476,7 +476,7 @@ Before completing any code task (using `attempt_completion`), agents **MUST** en
 | Hook | Check | When |
 |------|-------|------|
 | Pre-commit | `lint-staged` (ESLint fix + Prettier) on staged `.ts`/`.tsx` | Every commit with UI changes |
-| Pre-commit | `tsc --noEmit` (TypeScript compilation) | Every commit with UI changes |
+| Pre-commit | `tsc -b` (TypeScript compilation of app and tool projects) | Every commit with UI changes |
 | Pre-commit | `go vet` | Every commit with API changes |
 | Pre-push | `npm run test:coverage` (all tests + coverage thresholds) | Every push |
 | Pre-push | Auto-commits `coverage-final.json` | Every push |

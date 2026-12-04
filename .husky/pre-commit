@@ -8,7 +8,7 @@ if [ -n "$UI_CHANGED" ]; then
   echo "🎨 UI changes detected — running lint-staged..."
   cd UI && npx lint-staged
   echo "📘 Running TypeScript compilation check..."
-  npx tsc --noEmit
+  npx tsc -b
   cd ..
 fi
 
