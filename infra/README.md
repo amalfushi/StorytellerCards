@@ -138,6 +138,13 @@ its digest and deploys the digest, not the mutable tag text.
 Provisioning is separate from building and deploying releases. It normally runs
 once for the vacation environment.
 
+The checked-in defaults provision the stable hostname
+`https://storytellercards.azurewebsites.net`. The app name defaults to
+`NamePrefix`, so deleting and recreating the app does not revert to a generated
+hostname. Registry and plan names retain their subscription-specific suffixes.
+App names must still be globally available; use `-WebAppName` to choose another
+name if necessary rather than relying on a generated fallback.
+
 ### 1. Preview
 
 Run an Azure what-if before creating billable resources:
@@ -157,13 +164,13 @@ To target a non-default subscription, location, name, or Free plan:
   -WhatIf
 ```
 
-To request a specific globally unique App Service hostname while reusing the
+To override the default App Service hostname while reusing the
 registry and App Service plan derived from `NamePrefix`:
 
 ```powershell
 .\infra\Provision-Azure.ps1 `
   -SubscriptionId '<subscription-id>' `
-  -WebAppName 'storytellercards' `
+  -WebAppName 'my-storytellercards' `
   -UseExistingInfrastructure `
   -WhatIf
 ```
@@ -176,12 +183,31 @@ cutover. Persistent `/home` storage belongs to each app and is not shared just
 because the apps use the same plan. Copy any data that must survive cutover
 before deleting the previous app.
 
-For a first deployment, the expected preview is five creations: resource group,
-Basic ACR, B1 Linux App Service plan, web app, and ACR pull role assignment. A
+If an older deployment uses a generated app name, the new default creates the
+friendly-name app alongside it; it does not rename the existing app or copy
+its data. Keep targeting the old app explicitly until cutover is complete.
+
+For a first deployment, expect five resources: resource group, Basic ACR,
+B1 Linux App Service plan, web app, and ACR pull role assignment. A
 replacement app in existing infrastructure should create only the new web app
 and its ACR pull role assignment while retaining the registry and plan. Stop
 and investigate if the preview shows an additional plan, unexpected updates,
 or deletions.
+
+New registry grants are named for the managed identity's principal ID, not just
+the app's resource ID. Deleting and recreating an app therefore creates a fresh
+grant instead of trying to change an immutable assignment belonging to the
+deleted identity. What-if reports the new grant as unsupported until the new
+identity exists; provisioning still creates it after the app. For an existing
+app, what-if can show its principal ID changing to a `reference(...)` expression
+even though that expression resolves to the same current managed identity.
+
+For an existing app, `Provision-Azure.ps1` detects and retains an equivalent
+registry-scoped `AcrPull` assignment, including grants created by older releases
+or repaired manually. This prevents duplicate-assignment errors on redeploy.
+Direct Bicep callers can supply that assignment's name through
+`acrPullRoleAssignmentName` when adopting an older grant. Stale grants are not
+deleted automatically.
 
 `-UseExistingInfrastructure` makes the registry and App Service plan read-only
 inputs to the deployment. Use it only after those resources have been
@@ -327,7 +353,11 @@ The script:
 2. Resolves its immutable digest.
 3. Configures App Service to pull that digest with managed identity.
 4. Records `APP_VERSION` and `APP_IMAGE_DIGEST` in App Service settings.
-5. Restarts the app and waits up to five minutes for `/health`.
+5. Restarts and explicitly starts the app, including a previously stopped app,
+   then waits up to five minutes for `/health`.
+
+Image updates preserve the managed-identity configuration created by Bicep.
+The release script does not retrieve or store registry-admin credentials.
 
 When more than one web app exists in the resource group, target the intended
 app explicitly:
@@ -421,6 +451,25 @@ group. Build and deployment remain explicit, separate operations.
 
 ### Troubleshooting
 
+If the site returns HTTP 403, check whether App Service is stopped:
+
+```powershell
+az webapp show `
+  --resource-group storytellercards-rg `
+  --name '<app-name>' `
+  --query state --output tsv
+```
+
+Azure can report a successful restart while leaving a stopped app stopped.
+`Deploy-AzureRelease.ps1` explicitly starts the app before checking health. To
+resume the already configured release without changing the image:
+
+```powershell
+az webapp start `
+  --resource-group storytellercards-rg `
+  --name '<app-name>'
+```
+
 If a deployment does not become healthy:
 
 ```powershell
@@ -428,6 +477,39 @@ az webapp log tail `
   --resource-group storytellercards-rg `
   --name '<app-name>'
 ```
+
+If the logs show `ACRTokenRetrievalFailure` or an unauthorized `ImagePullFailure`,
+check registry access for the app's **current** system-assigned identity. Role
+assignments for an older identity do not grant access to its replacement:
+
+```powershell
+$appName = '<app-name>'
+$registryName = '<registry-name>'
+$principalId = az webapp identity show `
+  --resource-group storytellercards-rg `
+  --name $appName --query principalId --output tsv
+$registryId = az acr show `
+  --name $registryName --query id --output tsv
+az role assignment list `
+  --scope $registryId --include-inherited `
+  --query "[?principalId=='$principalId'].{role:roleDefinitionName,scope:scope}" `
+  --output table
+```
+
+If the expected `AcrPull` grant is missing, restore it using an account allowed
+to create role assignments:
+
+```powershell
+az role assignment create `
+  --assignee-object-id $principalId `
+  --assignee-principal-type ServicePrincipal `
+  --role AcrPull --scope $registryId --output none
+```
+
+Allow time for permission propagation, then rerun the release deployment.
+Registry-admin credentials are not required. Do not rerun provisioning just to
+repair this grant: provisioning also resets the container to the public
+placeholder and can replace the application's access password.
 
 If a script targets the wrong account, stop and run:
 
@@ -444,6 +526,13 @@ git status
 
 Commit intended changes or stash unrelated changes. Do not bypass the clean-tree
 check for an official release.
+
+Contributors with Pester 5 installed can run the isolated deployment-script
+regressions without Azure access:
+
+```powershell
+Invoke-Pester -Path .\infra\*.Tests.ps1 -CI
+```
 
 ## Tear Down
 

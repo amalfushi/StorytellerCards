@@ -15,7 +15,7 @@ param(
     [ValidatePattern('^[a-z][a-z0-9-]{2,23}$')]
     [string] $NamePrefix = 'storytellercards',
     [ValidatePattern('^[a-z0-9][a-z0-9-]{1,58}[a-z0-9]$')]
-    [string] $WebAppName,
+    [string] $WebAppName = $NamePrefix,
     [ValidateSet('F1', 'B1')]
     [string] $Sku = 'B1',
     [string] $AccessPassword,
@@ -42,6 +42,39 @@ if ($SubscriptionId) {
         throw "Unable to select Azure subscription '$SubscriptionId'."
     }
     $account = (& az @accountArguments) | ConvertFrom-Json
+}
+
+# Reuse an equivalent grant on ordinary redeploys, but never carry a deleted
+# app identity's assignment name over to its replacement.
+$resourceGroupName = "$NamePrefix-rg"
+$principalId = & az webapp list `
+    --query "[?resourceGroup=='$resourceGroupName' && name=='$WebAppName'].identity.principalId | [0]" `
+    --output tsv
+if ($LASTEXITCODE -ne 0) {
+    throw 'Unable to inspect the existing App Service identity.'
+}
+$acrPullRoleAssignmentName = $null
+if ($principalId) {
+    $registryId = & az acr list `
+        --resource-group $resourceGroupName `
+        --query '[0].id' `
+        --output tsv
+    if ($LASTEXITCODE -ne 0) {
+        throw 'Unable to inspect the existing container registry.'
+    }
+    if ($registryId) {
+        $roleAssignments = (& az role assignment list `
+            --scope $registryId `
+            --query '[].{name:name,principalId:principalId,roleDefinitionId:roleDefinitionId,scope:scope}' `
+            --output json) | ConvertFrom-Json
+        if ($LASTEXITCODE -ne 0) {
+            throw 'Unable to inspect existing registry role assignments.'
+        }
+        $roleDefinitionId = "/subscriptions/$($account.id)/providers/Microsoft.Authorization/roleDefinitions/7f951dda-4ed3-4680-a7ca-43fe172d538d"
+        $acrPullRoleAssignmentName = $roleAssignments |
+            Where-Object { $_.principalId -eq $principalId -and $_.scope -eq $registryId -and $_.roleDefinitionId -eq $roleDefinitionId } |
+            Select-Object -First 1 -ExpandProperty name
+    }
 }
 
 $generatedAccessPassword = -not $AccessPassword
@@ -101,10 +134,13 @@ $deploymentArguments = @(
     "basicAuthPassword=$AccessPassword"
 )
 
-# Supplying a web app name creates or updates that app while retaining the
+# The default or explicit name creates or updates that app while retaining the
 # subscription-specific registry and App Service plan derived from NamePrefix.
 if ($WebAppName) {
     $deploymentArguments += "webAppName=$WebAppName"
+}
+if ($acrPullRoleAssignmentName) {
+    $deploymentArguments += "acrPullRoleAssignmentName=$acrPullRoleAssignmentName"
 }
 $deploymentArguments += @('--output', 'json')
 

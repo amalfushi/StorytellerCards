@@ -1,6 +1,6 @@
 # Storyteller Cards — Progress Tracking
 
-> Last updated: 2026-12-03
+> Last updated: 2026-12-04
 
 ## Milestone Overview
 
@@ -74,6 +74,15 @@
 - Corrected the Vitest 4 configuration used by the production UI build: coverage settings belong at the top level, and inline projects declare inheritance without the standalone-project helper. Existing coverage thresholds are unchanged.
 - The pre-commit TypeScript gate now uses `tsc -b`, matching the production build and checking both the application and Vite/Vitest configuration projects. The previous `tsc --noEmit` command did not traverse the root solution's project references.
 - Verified the documented `npm --prefix UI run build` and `npm run test:all` commands: 4445 UI unit tests passing, 3 skipped; API tests passing; 237 Storybook tests passing; 11 lifecycle and 12 cross-device sync Playwright tests passing. No Storybook behavior changes were made.
+
+## Live Azure Runbook Follow-up
+
+- Replayed the documented release checks against the merged M46 source: `npm run test:all`, `npm run test:e2e:journey`, and `npm --prefix UI run build` all passed, including 4445 UI tests, 237 Storybook tests, 11 lifecycle tests, 12 sync tests, and the full journey.
+- Fixed release deployment to explicitly start a stopped App Service; Azure can report a successful restart while leaving it stopped. Immutable image updates now use a temporary UTF-8 JSON request file, avoiding both registry-admin credential discovery and Windows shell interpretation of `DOCKER|...`.
+- The live app's current managed identity had no registry access despite grants for older identities. Restored its registry-scoped `AcrPull` grant and documented targeted recovery without reprovisioning, replacing authentication credentials, or rebuilding the locked release.
+- Provisioning now defaults the public app name to `NamePrefix` (`storytellercards`) in both PowerShell and Bicep, preserving the friendly hostname after teardown/recreation without a one-off override. Explicit names remain supported; existing registry/plan names and app data are unchanged. Generated-name apps require a separate, explicit cutover rather than a rename.
+- Recreated managed identities receive fresh, identity-specific registry grants instead of attempting an immutable principal update. Ordinary provisioning adopts an equivalent existing grant to preserve compatibility with older or manually repaired assignments; stale grants are never deleted automatically.
+- Validation: five deployment and six provisioning Pester regressions pass in PowerShell 7 and Windows PowerShell 5.1; Bicep compilation and parser checks also pass. Azure what-if confirms friendly-name provisioning leaves the existing app alone and existing-app provisioning adopts its current registry grant; the new identity-dependent grant is deferred until deployment. The corrected release script successfully deployed `0.46.0`; live checks verified public health, protected UI/API routes, authenticated nested-route refresh, updates reaching two independent browser contexts over SSE, and session/game persistence across restart. Temporary verification data was removed.
 
 ## Key Design Decisions
 

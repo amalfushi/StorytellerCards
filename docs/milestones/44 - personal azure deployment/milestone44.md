@@ -18,6 +18,34 @@ curated script seeding, managed-identity ACR pulls, and JSON persistence across
 an App Service restart. The disposable persistence-test record was removed, and
 the owner subsequently confirmed the application through normal hands-on use.
 
+## Runbook Follow-up (2026-12-04)
+
+Revalidated the documented release checks and deployed locked release `0.46.0`.
+The release helper now explicitly starts stopped apps and updates the immutable
+image through a temporary JSON request file, avoiding registry-admin credential
+lookup and Windows command-shell pipe interpretation. Five isolated Pester
+regressions cover startup, image configuration, and request-file cleanup.
+
+Live diagnosis also found that the current app identity lacked `AcrPull` while
+older identities still had grants. Restoring the current identity's scoped grant
+recovered startup without reprovisioning or changing the access password. The
+runbook now documents that recovery. Authenticated browser checks passed for
+nested routes, two-client SSE updates, and persistence across restart; temporary
+verification data was removed.
+
+The friendly hostname is now a checked-in provisioning default: both PowerShell
+and Bicep use `NamePrefix` (`storytellercards`) unless a different `WebAppName`
+is supplied. Recreating the app therefore retains the intended public name.
+The existing registry and plan names remain stable, and the runbook explains
+that moving an existing generated-name app still requires a separate data and
+configuration cutover.
+
+Recreated identities also receive new registry assignment names derived from
+their principal IDs. Provisioning retains equivalent current grants during
+normal redeploys, avoiding both immutable-principal updates after deletion and
+duplicate-assignment failures when adopting older or manually repaired grants.
+Six provisioning regressions cover hostname selection and identity-grant reuse.
+
 ## Goal
 
 Make Storyteller Cards available from a phone while away from the local
