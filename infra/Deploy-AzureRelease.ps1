@@ -5,8 +5,8 @@ Deploys or rolls back Storyteller Cards to an exact release version.
 .DESCRIPTION
 Resolves the requested ACR version tag to its immutable digest, configures App
 Service to run that digest, records the deployed version and digest, enables
-container logging, restarts the app, and waits for the health endpoint. Passing
-an older retained version performs a rollback without rebuilding it.
+container logging, restarts and starts the app, and waits for the health endpoint.
+Passing an older retained version performs a rollback without rebuilding it.
 #>
 [CmdletBinding()]
 param(
@@ -100,14 +100,22 @@ Write-Host "Web app:      $resolvedWebAppName"
 Write-Host ''
 Write-Host 'Configuring App Service with the immutable release image...'
 
-& az webapp config container set `
-    --resource-group $resourceGroupName `
-    --name $resolvedWebAppName `
-    --container-image-name $immutableImage `
-    --container-registry-url "https://$($registry.loginServer)" `
-    --output none
-if ($LASTEXITCODE -ne 0) {
-    throw "Unable to configure App Service for release '$Version'."
+# Preserve managed identity without the container command's registry-admin
+# credential discovery. A JSON file also keeps the pipe out of Windows cmd.exe.
+$siteConfigPath = [System.IO.Path]::GetTempFileName()
+try {
+    $siteConfig = @{ linuxFxVersion = "DOCKER|$immutableImage" } | ConvertTo-Json
+    [System.IO.File]::WriteAllText($siteConfigPath, $siteConfig, [System.Text.UTF8Encoding]::new($false))
+    & az webapp config set `
+        --resource-group $resourceGroupName `
+        --name $resolvedWebAppName `
+        --generic-configurations "@$siteConfigPath" `
+        --output none
+    if ($LASTEXITCODE -ne 0) {
+        throw "Unable to configure App Service for release '$Version'."
+    }
+} finally {
+    Remove-Item -LiteralPath $siteConfigPath -Force
 }
 
 & az webapp config appsettings set `
@@ -134,6 +142,14 @@ if ($LASTEXITCODE -ne 0) {
     --output none
 if ($LASTEXITCODE -ne 0) {
     throw 'Unable to restart App Service.'
+}
+
+& az webapp start `
+    --resource-group $resourceGroupName `
+    --name $resolvedWebAppName `
+    --output none
+if ($LASTEXITCODE -ne 0) {
+    throw 'Unable to start App Service.'
 }
 
 $healthUrl = "$webAppUrl/health"

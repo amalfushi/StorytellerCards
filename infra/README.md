@@ -327,7 +327,11 @@ The script:
 2. Resolves its immutable digest.
 3. Configures App Service to pull that digest with managed identity.
 4. Records `APP_VERSION` and `APP_IMAGE_DIGEST` in App Service settings.
-5. Restarts the app and waits up to five minutes for `/health`.
+5. Restarts and explicitly starts the app, including a previously stopped app,
+   then waits up to five minutes for `/health`.
+
+Image updates preserve the managed-identity configuration created by Bicep.
+The release script does not retrieve or store registry-admin credentials.
 
 When more than one web app exists in the resource group, target the intended
 app explicitly:
@@ -421,6 +425,25 @@ group. Build and deployment remain explicit, separate operations.
 
 ### Troubleshooting
 
+If the site returns HTTP 403, check whether App Service is stopped:
+
+```powershell
+az webapp show `
+  --resource-group storytellercards-rg `
+  --name '<app-name>' `
+  --query state --output tsv
+```
+
+Azure can report a successful restart while leaving a stopped app stopped.
+`Deploy-AzureRelease.ps1` explicitly starts the app before checking health. To
+resume the already configured release without changing the image:
+
+```powershell
+az webapp start `
+  --resource-group storytellercards-rg `
+  --name '<app-name>'
+```
+
 If a deployment does not become healthy:
 
 ```powershell
@@ -428,6 +451,39 @@ az webapp log tail `
   --resource-group storytellercards-rg `
   --name '<app-name>'
 ```
+
+If the logs show `ACRTokenRetrievalFailure` or an unauthorized `ImagePullFailure`,
+check registry access for the app's **current** system-assigned identity. Role
+assignments for an older identity do not grant access to its replacement:
+
+```powershell
+$appName = '<app-name>'
+$registryName = '<registry-name>'
+$principalId = az webapp identity show `
+  --resource-group storytellercards-rg `
+  --name $appName --query principalId --output tsv
+$registryId = az acr show `
+  --name $registryName --query id --output tsv
+az role assignment list `
+  --scope $registryId --include-inherited `
+  --query "[?principalId=='$principalId'].{role:roleDefinitionName,scope:scope}" `
+  --output table
+```
+
+If the expected `AcrPull` grant is missing, restore it using an account allowed
+to create role assignments:
+
+```powershell
+az role assignment create `
+  --assignee-object-id $principalId `
+  --assignee-principal-type ServicePrincipal `
+  --role AcrPull --scope $registryId --output none
+```
+
+Allow time for permission propagation, then rerun the release deployment.
+Registry-admin credentials are not required. Do not rerun provisioning just to
+repair this grant: provisioning also resets the container to the public
+placeholder and can replace the application's access password.
 
 If a script targets the wrong account, stop and run:
 
@@ -444,6 +500,13 @@ git status
 
 Commit intended changes or stash unrelated changes. Do not bypass the clean-tree
 check for an official release.
+
+Contributors with Pester 5 installed can run the isolated deployment-script
+regressions without Azure access:
+
+```powershell
+Invoke-Pester -Path .\infra\Deploy-AzureRelease.Tests.ps1 -CI
+```
 
 ## Tear Down
 
