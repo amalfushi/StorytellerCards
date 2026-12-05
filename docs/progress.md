@@ -101,7 +101,7 @@
 - TypeScript: 0 errors
 - ESLint: 0 errors
 - Tests: 4466 passing, 3 skipped (101 discovered test files)
-- Coverage (last recorded baseline): Stmts 82.51%, Branch 74.82%, Funcs 79.27%, Lines 85.12%
+- Coverage: Stmts 83.36%, Branch 76.86%, Funcs 80.88%, Lines 85.98%
 - Storybook: 30 story files, 243 stories incl. `play()` interaction tests
 - Go build: success
 - Go tests: all passing (handlers, sse, storage packages + roundtrip integration tests)
