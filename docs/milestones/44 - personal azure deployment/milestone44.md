@@ -33,6 +33,19 @@ runbook now documents that recovery. Authenticated browser checks passed for
 nested routes, two-client SSE updates, and persistence across restart; temporary
 verification data was removed.
 
+The friendly hostname is now a checked-in provisioning default: both PowerShell
+and Bicep use `NamePrefix` (`storytellercards`) unless a different `WebAppName`
+is supplied. Recreating the app therefore retains the intended public name.
+The existing registry and plan names remain stable, and the runbook explains
+that moving an existing generated-name app still requires a separate data and
+configuration cutover.
+
+Recreated identities also receive new registry assignment names derived from
+their principal IDs. Provisioning retains equivalent current grants during
+normal redeploys, avoiding both immutable-principal updates after deletion and
+duplicate-assignment failures when adopting older or manually repaired grants.
+Six provisioning regressions cover hostname selection and identity-grant reuse.
+
 ## Goal
 
 Make Storyteller Cards available from a phone while away from the local

@@ -3,14 +3,10 @@ param registryName string
 param webAppName string
 param appServicePlanName string
 param appServiceSkuName string
+param acrPullRoleAssignmentName string = ''
 
 @secure()
 param basicAuthPassword string
-
-var acrPullRoleDefinitionId = subscriptionResourceId(
-  'Microsoft.Authorization/roleDefinitions',
-  '7f951dda-4ed3-4680-a7ca-43fe172d538d'
-)
 
 resource registry 'Microsoft.ContainerRegistry/registries@2023-07-01' existing = {
   name: registryName
@@ -72,13 +68,11 @@ resource webApp 'Microsoft.Web/sites@2024-04-01' = {
   }
 }
 
-resource acrPullRoleAssignment 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
-  name: guid(registry.id, webApp.id, acrPullRoleDefinitionId)
-  scope: registry
-  properties: {
+module registryAccess 'registry-access.bicep' = {
+  params: {
+    registryName: registry.name
     principalId: webApp.identity.principalId
-    principalType: 'ServicePrincipal'
-    roleDefinitionId: acrPullRoleDefinitionId
+    roleAssignmentName: acrPullRoleAssignmentName
   }
 }
 

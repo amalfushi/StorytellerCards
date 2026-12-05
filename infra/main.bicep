@@ -8,8 +8,11 @@ param namePrefix string = 'storytellercards'
 @description('Azure region for the resource group and application resources.')
 param location string = 'westus3'
 
-@description('Optional globally unique App Service name. Leave empty to generate a subscription-specific name.')
+@description('Optional globally unique App Service name. Defaults to namePrefix for a stable public hostname.')
 param webAppName string = ''
+
+@description('Existing equivalent AcrPull assignment name, detected by Provision-Azure.ps1 on redeploys.')
+param acrPullRoleAssignmentName string = ''
 
 @description('Create the registry and App Service plan. Set false when adding an app to existing infrastructure.')
 param provisionSharedInfrastructure bool = true
@@ -29,7 +32,7 @@ var resourceGroupName = '${namePrefix}-rg'
 var resourceToken = uniqueString(subscription().id, namePrefix)
 var registryName = take(toLower(replace('${namePrefix}${resourceToken}', '-', '')), 50)
 var generatedWebAppName = take(toLower('${namePrefix}-${resourceToken}'), 60)
-var resolvedWebAppName = empty(webAppName) ? generatedWebAppName : webAppName
+var resolvedWebAppName = empty(webAppName) ? namePrefix : webAppName
 var appServicePlanName = '${generatedWebAppName}-plan'
 
 resource resourceGroup 'Microsoft.Resources/resourceGroups@2024-03-01' = {
@@ -55,6 +58,7 @@ module application 'modules/application.bicep' = {
     appServicePlanName: appServicePlanName
     appServiceSkuName: appServiceSkuName
     basicAuthPassword: basicAuthPassword
+    acrPullRoleAssignmentName: acrPullRoleAssignmentName
     location: location
     registryName: registryName
     webAppName: resolvedWebAppName
