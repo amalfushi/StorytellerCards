@@ -114,8 +114,8 @@ const travellerPlayer: TownSquarePlayer = {
 describe('PlayerToken', () => {
   it.each([
     ['lunatic', 'riot', Alignment.Good, '_e.webp', '#1976d2'],
-    ['drunk', 'noble', Alignment.Good, '_g.webp', '#1976d2'],
-    ['marionette', 'noble', Alignment.Evil, '_g.webp', '#d32f2f'],
+    ['drunk', 'tealady', Alignment.Good, '_g.webp', '#1976d2'],
+    ['marionette', 'cannibal', Alignment.Evil, '_g.webp', '#d32f2f'],
   ] as const)(
     'shows the %s believed icon with native artwork and the player alignment ring',
     (actual, apparent, alignment, suffix, borderColor) => {
@@ -137,6 +137,10 @@ describe('PlayerToken', () => {
         />,
       );
       const icon = screen.getByAltText(believed.name);
+      expect(screen.getByAltText(getCharacter(actual)!.name)).toHaveAttribute(
+        'src',
+        `/icons/characters/${actual}Icon${alignment === Alignment.Evil ? '_e' : '_g'}.webp`,
+      );
       expect(icon.getAttribute('src')).toContain(suffix);
       expect(icon.parentElement).toHaveStyle({
         borderColor,

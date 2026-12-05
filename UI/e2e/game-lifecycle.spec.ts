@@ -277,6 +277,8 @@ test.describe('Game Lifecycle', () => {
           'noble',
           'washerwoman',
           'empath',
+          'tealady',
+          'cannibal',
           'drunk',
           'lunatic',
           'marionette',
@@ -285,17 +287,17 @@ test.describe('Game Lifecycle', () => {
         ]),
       ),
     });
-    await expect(page.getByText('8 characters')).toBeVisible();
+    await expect(page.getByText('10 characters')).toBeVisible();
     await page.getByRole('button', { name: 'New Game' }).click();
     await page.getByText('Game 1', { exact: true }).click();
     await page.getByLabel('Show character info').click();
 
     const assignments = [
       { character: 'Lunatic', apparent: 'Riot', alignment: 'Good' },
-      { character: 'Drunk', apparent: 'Noble', alignment: 'Good' },
-      { character: 'Marionette', apparent: 'Noble', alignment: 'Evil' },
+      { character: 'Drunk', apparent: 'Tea Lady', alignment: 'Good' },
+      { character: 'Marionette', apparent: 'Cannibal', alignment: 'Evil' },
       { character: 'Riot', alignment: 'Evil' },
-      { character: 'Noble', alignment: 'Good' },
+      { character: 'Tea Lady', alignment: 'Good' },
     ];
     for (const [index, assignment] of assignments.entries()) {
       if (index === 0) {
@@ -331,8 +333,8 @@ test.describe('Game Lifecycle', () => {
     expect(states).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ characterId: 'lunatic', apparentCharacterId: 'riot' }),
-        expect.objectContaining({ characterId: 'drunk', apparentCharacterId: 'noble' }),
-        expect.objectContaining({ characterId: 'marionette', apparentCharacterId: 'noble' }),
+        expect.objectContaining({ characterId: 'drunk', apparentCharacterId: 'tealady' }),
+        expect.objectContaining({ characterId: 'marionette', apparentCharacterId: 'cannibal' }),
       ]),
     );
     const showCharacters = page.getByLabel('Show character info', { exact: true });
@@ -348,7 +350,44 @@ test.describe('Game Lifecycle', () => {
       'border-color',
       'rgb(25, 118, 210)',
     );
-    await expect(page.getByTitle('Believes: Noble')).toHaveCount(2);
+    for (const role of [
+      {
+        seat: 2,
+        actual: 'Drunk',
+        apparent: 'Tea Lady',
+        artwork: 'tealadyIcon_g.webp',
+        border: 'rgb(25, 118, 210)',
+        screenshot: 'town-square-drunk-tea-lady',
+      },
+      {
+        seat: 3,
+        actual: 'Marionette',
+        apparent: 'Cannibal',
+        artwork: 'cannibalIcon_g.webp',
+        border: 'rgb(211, 47, 47)',
+        screenshot: 'town-square-marionette-cannibal',
+      },
+    ]) {
+      const token = page.getByRole('button', {
+        name: `Player ${role.seat}, Seat ${role.seat}, alive`,
+      });
+      const actualIcon = token.getByAltText(role.actual);
+      const believedIcon = token.getByAltText(role.apparent);
+      await expect(actualIcon).toBeVisible();
+      await expect(actualIcon.locator('..')).toHaveCSS('transform', 'none');
+      await expect(believedIcon).toHaveAttribute('src', `/icons/characters/${role.artwork}`);
+      await expect(believedIcon.locator('..')).toHaveCSS('border-color', role.border);
+      await expect(believedIcon.locator('..')).toHaveCSS(
+        'transform',
+        'matrix(-0.75, 0, 0, -0.75, 0, 0)',
+      );
+      await test
+        .info()
+        .attach(role.screenshot, {
+          body: await token.screenshot({ animations: 'disabled' }),
+          contentType: 'image/png',
+        });
+    }
 
     const phaseNav = page.getByRole('navigation', { name: 'Game phase selector' });
     await phaseNav.getByText('Night').click();

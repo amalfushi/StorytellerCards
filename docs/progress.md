@@ -72,9 +72,9 @@
 ## M46 Secret Character Presentation Follow-up
 
 - Manual assignment, the Town Square player editor, the Players tab, and the Edit Seating drawer now support believed identities for Lunatic, Drunk, and Marionette. Lunatic identities are Demons, Drunk identities are Townsfolk, and Marionette identities are Townsfolk or Outsiders. Already-assigned characters remain eligible as fake identities; incompatible identities are cleared when changing the actual role.
-- Town Square shows the actual character beside a smaller, upside-down believed-character icon and the identity arrow. The believed icon keeps its native artwork while its ring follows the player's actual alignment (for example, a Good Lunatic believing Riot has red Riot artwork with a blue ring). Both identities stay hidden in day/safe mode.
+- Town Square shows the actual character beside a smaller, upside-down believed-character icon and the identity arrow. The believed icon keeps its native artwork while its ring follows the player's actual alignment: Lunatic/Riot uses red artwork with a blue ring, Drunk/Tea Lady uses blue artwork with a blue ring, and Marionette/Cannibal uses blue artwork with a red ring. All actual icons remain upright. Both identities stay hidden in day/safe mode.
 - The Lunatic's first-night **THIS PLAYER IS** reveal now identifies the Lunatic by player name and real character without a manual character picker. A separate **Show believed Demon (optional)** action displays the saved believed Demon without automatically disclosing it on the required reveal.
-- Validation: 4466 UI unit tests passing, 3 skipped; 243 Storybook browser tests passing, including compact-card geometry and both reveal interactions. The full-stack lifecycle regression covers manual assignment through both player editors, reload persistence, duplicate fake identities, Town Square artwork/rings, and the Lunatic's two first-night reveal screens.
+- Validation: 4466 UI unit tests passing, 3 skipped; 245 Storybook browser tests passing, including compact-card geometry for all three secret-role examples and both reveal interactions. The full-stack lifecycle regression covers manual assignment through both player editors, reload persistence, already-assigned fake characters, the exact Drunk/Tea Lady and Marionette/Cannibal Town Square icons/rings, and the Lunatic's two first-night reveal screens.
 
 ## Deployment Build Follow-up
 
@@ -102,7 +102,7 @@
 - ESLint: 0 errors
 - Tests: 4466 passing, 3 skipped (101 discovered test files)
 - Coverage: Stmts 83.36%, Branch 76.86%, Funcs 80.88%, Lines 85.98%
-- Storybook: 30 story files, 243 stories incl. `play()` interaction tests
+- Storybook: 30 story files, 245 stories incl. `play()` interaction tests
 - Go build: success
 - Go tests: all passing (handlers, sse, storage packages + roundtrip integration tests)
 - Characters: 179 total (69 Townsfolk, 23 Outsiders, 27 Minions, 19 Demons, 14 Fabled, 18 Travellers, 9 Loric)
