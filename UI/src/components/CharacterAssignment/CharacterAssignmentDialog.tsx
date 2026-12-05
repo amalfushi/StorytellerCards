@@ -39,6 +39,7 @@ import { getSeatingWarnings, getMarionetteValidSeats } from '@/utils/seatingCons
 import { getDefaultCharacterIconPath } from '@/utils/characterIcon.ts';
 import {
   apparentCharacterIdAfterAssignment,
+  CONCEALMENT_CHARACTER_IDS,
   countCharacterCopies,
   filterPlayerAssignableCharacters,
   isCharacterUnavailableForAssignment,
@@ -46,9 +47,6 @@ import {
 } from '@/utils/characterAssignment.ts';
 import { buildDisplaySeatNumberMap } from '@/utils/seating/index.ts';
 import { ApparentCharacterDialog } from '@/components/Setup/ApparentCharacterDialog.tsx';
-
-/** Characters that trigger identity concealment prompts on assignment. */
-const CONCEALMENT_CHARACTERS = new Set(['marionette', 'drunk']);
 
 /** Sort order for character types in chips and dropdowns. */
 const TYPE_SORT_ORDER: Record<string, number> = {
@@ -349,6 +347,7 @@ export function CharacterAssignmentDialog({
             apparentCharacterId: apparentCharacterIdAfterAssignment(
               current.apparentCharacterId,
               characterId,
+              scriptCharacters,
             ),
           },
         };
@@ -441,7 +440,7 @@ export function CharacterAssignmentDialog({
         {nonTravellerParticipants
           .filter(
             (participant) =>
-              CONCEALMENT_CHARACTERS.has(participant.state.characterId) &&
+              CONCEALMENT_CHARACTER_IDS.has(participant.state.characterId) &&
               !participant.state.apparentCharacterId,
           )
           .map((participant) => (
@@ -464,7 +463,9 @@ export function CharacterAssignmentDialog({
               {participant.seatNumber !== null ? ` (Seat ${participant.seatNumber})` : ''}:{' '}
               {participant.state.characterId === 'marionette'
                 ? 'Choose which good character the Marionette believes they are'
-                : 'Choose which Townsfolk the Drunk believes they are'}
+                : participant.state.characterId === 'drunk'
+                  ? 'Choose which Townsfolk the Drunk believes they are'
+                  : 'Choose which Demon the Lunatic believes they are'}
             </Alert>
           ))}
 
@@ -718,7 +719,7 @@ export function CharacterAssignmentDialog({
                     })}
                   </Select>
                 </FormControl>
-                {CONCEALMENT_CHARACTERS.has(characterId) && (
+                {CONCEALMENT_CHARACTER_IDS.has(characterId) && (
                   <Button
                     size="small"
                     variant="outlined"

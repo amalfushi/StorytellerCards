@@ -1,5 +1,8 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import Box from '@mui/material/Box';
+import { expect, within } from 'storybook/test';
+import { getCharacter } from '@/data/characters/index.ts';
+import { Alignment } from '@/types/index.ts';
 import { PlayerToken, SIZE_MAP } from './PlayerToken';
 import { TokenBadges } from './TokenManager';
 import {
@@ -109,6 +112,124 @@ export const DayViewAlive: Story = {
     player: alicePlayer,
     characterDef: char('noble'),
     showCharacters: false,
+  },
+};
+
+function secretIdentityPlay(
+  actual: string,
+  apparent: string,
+  artwork: string,
+  borderColor: string,
+): NonNullable<Story['play']> {
+  return async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const actualIcon = canvas.getByAltText(actual);
+    const fakeIcon = canvas.getByAltText(apparent);
+    await expect(fakeIcon).toHaveAttribute('src', artwork);
+    await expect(actualIcon.parentElement).toHaveStyle({ transform: 'none' });
+    await expect(fakeIcon.parentElement).toHaveStyle({ borderColor });
+    const actualBounds = actualIcon.parentElement!.getBoundingClientRect();
+    const fakeBounds = fakeIcon.parentElement!.getBoundingClientRect();
+    const tokenBounds = canvas
+      .getByRole('button', { name: 'Alice, Seat 1, alive' })
+      .getBoundingClientRect();
+    await expect(fakeBounds.width).toBeLessThan(actualBounds.width);
+    await expect(fakeBounds.left).toBeGreaterThanOrEqual(actualBounds.right);
+    await expect(fakeBounds.right).toBeLessThanOrEqual(tokenBounds.right);
+    await expect(fakeBounds.bottom).toBeLessThanOrEqual(tokenBounds.bottom);
+    await expect(fakeIcon.parentElement).toHaveStyle({
+      transform: 'matrix(-0.75, 0, 0, -0.75, 0, 0)',
+    });
+    await expect(canvas.getByTitle(`Believes: ${apparent}`)).toBeVisible();
+  };
+}
+
+/** A Good Lunatic keeps the Demon's red artwork inside a blue, inverted believed token. */
+export const LunaticBelievingRiot: Story = {
+  render: (args) => (
+    <Box sx={{ width: SIZE_MAP[args.size].width, height: SIZE_MAP[args.size].height }}>
+      <PlayerToken {...args} />
+    </Box>
+  ),
+  args: {
+    player: {
+      ...alicePlayer,
+      characterId: 'lunatic',
+      apparentCharacterId: 'riot',
+      actualAlignment: Alignment.Good,
+    },
+    characterDef: getCharacter('lunatic'),
+    apparentCharacterDef: getCharacter('riot'),
+    showCharacters: true,
+  },
+  play: secretIdentityPlay('Lunatic', 'Riot', '/icons/characters/riotIcon_e.webp', '#1976d2'),
+};
+
+/** Smallest token layout on a phone still fits both identities without clipping. */
+export const LunaticBelievingRiotMobile: Story = {
+  ...LunaticBelievingRiot,
+  args: { ...LunaticBelievingRiot.args, size: 'small' },
+  globals: { viewport: { value: 'mobile1', isRotated: false } },
+};
+
+/** A Drunk uses a regular Drunk token and an inverted blue Tea Lady token with a blue ring. */
+export const DrunkBelievingTeaLady: Story = {
+  ...LunaticBelievingRiot,
+  args: {
+    ...LunaticBelievingRiot.args,
+    player: {
+      ...alicePlayer,
+      characterId: 'drunk',
+      apparentCharacterId: 'tealady',
+      actualAlignment: Alignment.Good,
+    },
+    characterDef: getCharacter('drunk'),
+    apparentCharacterDef: getCharacter('tealady'),
+    size: 'small',
+  },
+  play: secretIdentityPlay('Drunk', 'Tea Lady', '/icons/characters/tealadyIcon_g.webp', '#1976d2'),
+};
+
+/** A Marionette keeps an upright red token beside an inverted blue Cannibal with a red ring. */
+export const MarionetteBelievingCannibal: Story = {
+  ...LunaticBelievingRiot,
+  args: {
+    ...LunaticBelievingRiot.args,
+    player: {
+      ...alicePlayer,
+      characterId: 'marionette',
+      apparentCharacterId: 'cannibal',
+      actualAlignment: Alignment.Evil,
+    },
+    characterDef: getCharacter('marionette'),
+    apparentCharacterDef: getCharacter('cannibal'),
+    size: 'small',
+  },
+  play: secretIdentityPlay(
+    'Marionette',
+    'Cannibal',
+    '/icons/characters/cannibalIcon_g.webp',
+    '#d32f2f',
+  ),
+};
+
+/** A Marionette displays Good character artwork inside the actual Evil alignment ring. */
+export const MarionetteBelievingNoble: Story = {
+  args: {
+    player: {
+      ...alicePlayer,
+      characterId: 'marionette',
+      apparentCharacterId: 'noble',
+      actualAlignment: Alignment.Evil,
+    },
+    characterDef: getCharacter('marionette'),
+    apparentCharacterDef: getCharacter('noble'),
+    showCharacters: true,
+  },
+  play: async ({ canvasElement }) => {
+    const icon = within(canvasElement).getByAltText('Noble');
+    await expect(icon).toHaveAttribute('src', '/icons/characters/nobleIcon_g.webp');
+    await expect(icon.parentElement).toHaveStyle({ borderColor: '#d32f2f' });
   },
 };
 

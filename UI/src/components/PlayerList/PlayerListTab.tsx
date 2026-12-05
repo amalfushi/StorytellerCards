@@ -30,14 +30,17 @@ import {
   verticalListSortingStrategy,
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import type { CharacterDef, Alignment, PlayerToken as PlayerTokenType } from '@/types/index.ts';
+import type { CharacterDef, PlayerToken as PlayerTokenType } from '@/types/index.ts';
 import { CharacterType } from '@/types/index.ts';
 import { useGame } from '@/context/useGame.ts';
 import { useSession } from '@/context/useSession.ts';
 import { useCharacterLookup } from '@/hooks/useCharacterLookup.ts';
 import { getCharacterTypeColor } from '@/components/common/characterTypeColor.ts';
 import { PlayerRow, type PlayerListRowPlayer } from '@/components/PlayerList/PlayerRow.tsx';
-import { PlayerActionsModal } from '@/components/TownSquare/PlayerActionsModal.tsx';
+import {
+  PlayerActionsModal,
+  type PlayerCharacterUpdates,
+} from '@/components/TownSquare/PlayerActionsModal.tsx';
 import { TokenManager } from '@/components/TownSquare/TokenManager.tsx';
 import { buildAvailableTokens } from '@/utils/buildAvailableTokens.ts';
 import { buildDisplaySeatNumberMap } from '@/utils/seating/index.ts';
@@ -55,6 +58,7 @@ export function PlayerListTab({ scriptCharacterIds }: PlayerListTabProps) {
   const {
     state,
     updatePlayerState,
+    setApparentCharacter,
     moveGameSlot,
     removeParticipant,
     addToken,
@@ -267,7 +271,7 @@ export function PlayerListTab({ scriptCharacterIds }: PlayerListTabProps) {
   }, []);
 
   const handleSaveCharacter = useCallback(
-    (seat: number, updates: { characterId?: string; actualAlignment?: Alignment }) => {
+    (seat: number, updates: PlayerCharacterUpdates) => {
       const player = findPlayerBySeat(seat);
       if (!player) return;
       if (updates.characterId !== undefined) {
@@ -279,9 +283,19 @@ export function PlayerListTab({ scriptCharacterIds }: PlayerListTabProps) {
           setParticipantTraveller(player.playerId, nextIsTraveller, updates.actualAlignment);
         }
       }
-      updatePlayerState(player.playerId, updates);
+      const { apparentCharacterId, ...characterUpdates } = updates;
+      updatePlayerState(player.playerId, characterUpdates);
+      if (apparentCharacterId !== undefined)
+        setApparentCharacter(player.playerId, apparentCharacterId);
     },
-    [findPlayerBySeat, getCharacter, setParticipantTraveller, state.game, updatePlayerState],
+    [
+      findPlayerBySeat,
+      getCharacter,
+      setApparentCharacter,
+      setParticipantTraveller,
+      state.game,
+      updatePlayerState,
+    ],
   );
 
   const handleSwapWith = useCallback(

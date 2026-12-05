@@ -38,7 +38,27 @@ export function filterCharacterDropdownOptions<T extends Pick<CharacterDef, 'typ
   return characters.filter(isCharacterDropdownOption);
 }
 
-const CONCEALMENT_CHARACTER_IDS = new Set(['marionette', 'drunk']);
+export const CONCEALMENT_CHARACTER_IDS: ReadonlySet<string> = new Set([
+  'marionette',
+  'drunk',
+  'lunatic',
+]);
+
+export function getApparentCharacterCandidates(
+  actualCharacterId: string,
+  characters: readonly CharacterDef[],
+): CharacterDef[] {
+  return characters.filter((character) => {
+    if (actualCharacterId === 'lunatic') return character.type === CharacterType.Demon;
+    if (actualCharacterId === 'drunk') return character.type === CharacterType.Townsfolk;
+    if (actualCharacterId === 'marionette') {
+      return (
+        character.type === CharacterType.Townsfolk || character.type === CharacterType.Outsider
+      );
+    }
+    return false;
+  });
+}
 
 /**
  * Preserve the apparent identity only while assigning a concealment role.
@@ -48,8 +68,18 @@ const CONCEALMENT_CHARACTER_IDS = new Set(['marionette', 'drunk']);
 export function apparentCharacterIdAfterAssignment(
   currentApparentCharacterId: string | undefined,
   nextCharacterId: string,
+  characters?: readonly CharacterDef[],
 ): string {
-  return CONCEALMENT_CHARACTER_IDS.has(nextCharacterId) ? (currentApparentCharacterId ?? '') : '';
+  if (!CONCEALMENT_CHARACTER_IDS.has(nextCharacterId)) return '';
+  if (
+    characters &&
+    !getApparentCharacterCandidates(nextCharacterId, characters).some(
+      (character) => character.id === currentApparentCharacterId,
+    )
+  ) {
+    return '';
+  }
+  return currentApparentCharacterId ?? '';
 }
 
 /** Count how many copies of each character are available in an assignment pool. */

@@ -1,5 +1,6 @@
 import { useMemo, useState, useCallback, useEffect, useRef } from 'react';
 import Box from '@mui/material/Box';
+import Button from '@mui/material/Button';
 import Chip from '@mui/material/Chip';
 import Divider from '@mui/material/Divider';
 import FormControl from '@mui/material/FormControl';
@@ -128,6 +129,14 @@ export function NightFlashcard({
   );
 
   const typeName = characterDef?.type ?? 'Unknown';
+  const isLunaticFirstNight =
+    characterDef?.id === 'lunatic' && characterDef.firstNight?.order === entry.order;
+  const believedCharacterId = playerSeat?.apparentCharacterId;
+  const lunaticBelievedCharacter =
+    isLunaticFirstNight && believedCharacterId
+      ? (characterLookup?.(believedCharacterId) ??
+        scriptCharacters.find((character) => character.id === believedCharacterId))
+      : undefined;
 
   const filterCharactersForChoice = useCallback(
     (filter?: string) => {
@@ -366,10 +375,18 @@ export function NightFlashcard({
   }, [tokenShowPhrase, characterDef, playerSeat, stormcaughtCharacter]);
 
   const tokenDisplayCharacter = useMemo(() => {
+    if (tokenShowPhrase === 'LUNATIC BELIEVES') return lunaticBelievedCharacter;
+    if (tokenShowPhrase === 'THIS PLAYER IS' && characterDef?.id === 'lunatic') return characterDef;
     if (tokenShowPhrase === 'STORMCAUGHT') return stormcaughtCharacter;
     if (tokenShowPhrase === 'THIS PLAYER IS' && characterDef?.id === 'king') return characterDef;
     return tokenMadnessCharacter;
-  }, [characterDef, stormcaughtCharacter, tokenMadnessCharacter, tokenShowPhrase]);
+  }, [
+    characterDef,
+    lunaticBelievedCharacter,
+    stormcaughtCharacter,
+    tokenMadnessCharacter,
+    tokenShowPhrase,
+  ]);
 
   const tokenCharacterList = useMemo(() => {
     if (tokenShowPhrase === 'THESE CHARACTERS ARE NOT IN PLAY' && stormcaughtCharacter) {
@@ -380,6 +397,7 @@ export function NightFlashcard({
 
   const effectiveShowCharacterPicker = useMemo(() => {
     if (!tokenShowPhrase) return false;
+    if (tokenShowPhrase === 'THIS PLAYER IS' && characterDef?.id === 'lunatic') return false;
     if (isCharacterIdentityToken(tokenShowPhrase)) return true;
     if (tokenShowPhrase === 'MAD' && characterDef?.id === 'pixie') return true;
     return false;
@@ -410,12 +428,16 @@ export function NightFlashcard({
 
   const effectiveTokenText = useMemo(() => {
     if (!tokenShowPhrase) return '';
+    if (tokenShowPhrase === 'THIS PLAYER IS' && characterDef?.id === 'lunatic' && playerSeat) {
+      return `This player, ${playerSeat.playerName}, is:`;
+    }
+    if (tokenShowPhrase === 'LUNATIC BELIEVES') return 'The Lunatic believes they are:';
     if (tokenShowPhrase === 'MAD' && characterDef?.id === 'pixie') {
       return 'You must be MAD that you are:';
     }
     if (tokenShowPhrase === 'STORMCAUGHT') return 'STORMCAUGHT';
     return getTokenDisplayText(tokenShowPhrase);
-  }, [tokenShowPhrase, characterDef]);
+  }, [tokenShowPhrase, characterDef, playerSeat]);
 
   return (
     <Box
@@ -824,6 +846,18 @@ export function NightFlashcard({
           onShowChoiceFullscreen={(label) => setChoiceShowMessage(label)}
           onShowTokenFullscreen={(phrase) => setTokenShowPhrase(phrase)}
         />
+
+        {lunaticBelievedCharacter && (
+          <Button
+            variant="outlined"
+            size="small"
+            startIcon={<VisibilityIcon />}
+            onClick={() => setTokenShowPhrase('LUNATIC BELIEVES')}
+            sx={{ mt: 1, color: '#fff', borderColor: 'rgba(255,255,255,0.3)' }}
+          >
+            Show believed Demon (optional)
+          </Button>
+        )}
 
         {/* Phase 3: Signal recording controls — inline after sub-actions */}
         {signalInfos.some((s) => s !== 'none') && (

@@ -418,6 +418,30 @@ describe('CharacterAssignmentDialog', () => {
   });
 
   describe('identity concealment', () => {
+    it('saves a manually assigned Lunatic with an already-assigned Demon identity', () => {
+      const { onConfirm } = renderDialog(
+        makeFixture(5, {
+          scriptCharacters: [...mockScriptCharacters, getCharacter('lunatic')!],
+          assignments: { 1: { characterId: 'lunatic' }, 2: { characterId: 'imp' } },
+        }),
+      );
+      expect(screen.getByTestId('concealment-prompt-lunatic')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Set' }));
+      fireEvent.click(screen.getByTestId('candidate-imp'));
+      fireEvent.click(screen.getAllByRole('button', { name: 'Confirm' }).at(-1)!);
+      expect(screen.queryByTestId('concealment-prompt-lunatic')).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+      expect(onConfirm).toHaveBeenCalledWith(
+        expect.objectContaining({
+          'player-1': expect.objectContaining({
+            characterId: 'lunatic',
+            apparentCharacterId: 'imp',
+          }),
+          'player-2': expect.objectContaining({ characterId: 'imp' }),
+        }),
+      );
+    });
+
     it('shows concealment prompt when Drunk is assigned without apparent character', () => {
       renderDialog(makeFixture(5, { assignments: { 1: { characterId: 'drunk' } } }));
       expect(screen.getByTestId('concealment-prompt-drunk')).toBeInTheDocument();

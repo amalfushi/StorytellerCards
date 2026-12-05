@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { fn } from 'storybook/test';
+import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
+import { getCharacter } from '@/data/characters/index.ts';
 import { NightFlashcard } from './NightFlashcard';
 import type { ActiveJinx } from '../../types';
 import {
@@ -290,6 +291,44 @@ export const LunaticWithBluffs: Story = {
     isDead: false,
     lunaticBluffCharacters: [noble, fortuneTeller, slayer],
   },
+};
+
+/** The actual Demon learns who the Lunatic is, with a separate optional believed-Demon screen. */
+export const LunaticIdentityReveals: Story = {
+  args: {
+    entry: {
+      ...getCharacter('lunatic')!.firstNight!,
+      id: 'lunatic',
+      name: 'Lunatic',
+      type: 'character',
+    },
+    playerSeat: { ...alicePlayer, characterId: 'lunatic', apparentCharacterId: 'riot' },
+    characterDef: getCharacter('lunatic'),
+    scriptCharacters: [getCharacter('lunatic')!, getCharacter('riot')!],
+    checkedStates: [],
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const body = within(canvasElement.ownerDocument.body);
+    await userEvent.click(canvas.getByRole('button', { name: 'Show "THIS PLAYER IS" fullscreen' }));
+    const mandatory = within(body.getByTestId('player-show-screen'));
+    await waitFor(() => expect(mandatory.getByText('This player, Alice, is:')).toBeVisible());
+    await expect(mandatory.getByAltText('Lunatic')).toBeVisible();
+    await expect(mandatory.queryByAltText('Riot')).not.toBeInTheDocument();
+    await userEvent.click(mandatory.getByTestId('player-show-screen-close'));
+    await waitFor(() => expect(body.queryByTestId('player-show-screen')).not.toBeInTheDocument());
+    await userEvent.click(canvas.getByRole('button', { name: 'Show believed Demon (optional)' }));
+    const optional = within(body.getByTestId('player-show-screen'));
+    await waitFor(() => expect(optional.getByText('The Lunatic believes they are:')).toBeVisible());
+    await expect(optional.getByAltText('Riot')).toBeVisible();
+    await userEvent.click(optional.getByTestId('player-show-screen-close'));
+  },
+};
+
+/** The Lunatic reveal flow remains readable on a phone. */
+export const LunaticIdentityRevealsMobile: Story = {
+  ...LunaticIdentityReveals,
+  globals: { viewport: { value: 'mobile1', isRotated: false } },
 };
 
 /** Demon card with demon bluff characters — prop is accepted but display is on PlayerShowScreen. */

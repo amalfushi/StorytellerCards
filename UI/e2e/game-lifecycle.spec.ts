@@ -264,6 +264,147 @@ test.describe('Game Lifecycle', () => {
     await expect(page.getByText('No games yet')).toBeVisible();
   });
 
+  test('manual secret identities persist and reach Town Square and Lunatic night reveals', async ({
+    page,
+  }) => {
+    await createAndOpenSession(page, 'Secret Identity Presentation');
+    await page.locator('input[type="file"]').setInputFiles({
+      name: 'secret-identities.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(
+        JSON.stringify([
+          { id: '_meta', name: 'Secret Identities', author: 'Integration Test' },
+          'noble',
+          'washerwoman',
+          'empath',
+          'tealady',
+          'cannibal',
+          'drunk',
+          'lunatic',
+          'marionette',
+          'imp',
+          'riot',
+        ]),
+      ),
+    });
+    await expect(page.getByText('10 characters')).toBeVisible();
+    await page.getByRole('button', { name: 'New Game' }).click();
+    await page.getByText('Game 1', { exact: true }).click();
+    await page.getByLabel('Show character info').click();
+
+    const assignments = [
+      { character: 'Lunatic', apparent: 'Riot', alignment: 'Good' },
+      { character: 'Drunk', apparent: 'Tea Lady', alignment: 'Good' },
+      { character: 'Marionette', apparent: 'Cannibal', alignment: 'Evil' },
+      { character: 'Riot', alignment: 'Evil' },
+      { character: 'Tea Lady', alignment: 'Good' },
+    ];
+    for (const [index, assignment] of assignments.entries()) {
+      if (index === 0) {
+        await page
+          .getByRole('button', { name: 'Player 1, Seat 1, alive' })
+          .getByText('Player 1', { exact: true })
+          .click();
+      } else {
+        await page.getByLabel('Players tab').click();
+        await page.getByRole('button', { name: `edit seat ${index + 1}`, exact: true }).click();
+      }
+      const dialog = page.getByRole('dialog');
+      await dialog
+        .getByRole('combobox', { name: 'Character', exact: true })
+        .fill(assignment.character);
+      await page.getByRole('option', { name: assignment.character, exact: true }).click();
+      await dialog.getByRole('button', { name: assignment.alignment, exact: true }).click();
+      if (assignment.apparent) {
+        await dialog.getByRole('combobox', { name: 'Believed character' }).click();
+        await page.getByRole('option', { name: assignment.apparent, exact: true }).click();
+      }
+      await dialog.getByRole('button', { name: 'Save Changes' }).click();
+      await expect(dialog).not.toBeVisible();
+    }
+
+    await page.reload();
+    const gameId = page.url().split('/').at(-1)!;
+    const saved = await readGame(page, gameId);
+    const states = Object.values(saved.playerState) as Array<{
+      characterId: string;
+      apparentCharacterId?: string;
+    }>;
+    expect(states).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ characterId: 'lunatic', apparentCharacterId: 'riot' }),
+        expect.objectContaining({ characterId: 'drunk', apparentCharacterId: 'tealady' }),
+        expect.objectContaining({ characterId: 'marionette', apparentCharacterId: 'cannibal' }),
+      ]),
+    );
+    const showCharacters = page.getByLabel('Show character info', { exact: true });
+    if (await showCharacters.isVisible()) await showCharacters.click();
+    await page.getByLabel('Town Square tab').click();
+    const lunaticToken = page.getByRole('button', { name: 'Player 1, Seat 1, alive' });
+    await expect(lunaticToken.getByTitle('Believes: Riot')).toBeVisible();
+    await expect(lunaticToken.getByAltText('Riot')).toHaveAttribute(
+      'src',
+      '/icons/characters/riotIcon_e.webp',
+    );
+    await expect(lunaticToken.getByAltText('Riot').locator('..')).toHaveCSS(
+      'border-color',
+      'rgb(25, 118, 210)',
+    );
+    for (const role of [
+      {
+        seat: 2,
+        actual: 'Drunk',
+        apparent: 'Tea Lady',
+        artwork: 'tealadyIcon_g.webp',
+        border: 'rgb(25, 118, 210)',
+        screenshot: 'town-square-drunk-tea-lady',
+      },
+      {
+        seat: 3,
+        actual: 'Marionette',
+        apparent: 'Cannibal',
+        artwork: 'cannibalIcon_g.webp',
+        border: 'rgb(211, 47, 47)',
+        screenshot: 'town-square-marionette-cannibal',
+      },
+    ]) {
+      const token = page.getByRole('button', {
+        name: `Player ${role.seat}, Seat ${role.seat}, alive`,
+      });
+      const actualIcon = token.getByAltText(role.actual);
+      const believedIcon = token.getByAltText(role.apparent);
+      await expect(actualIcon).toBeVisible();
+      await expect(actualIcon.locator('..')).toHaveCSS('transform', 'none');
+      await expect(believedIcon).toHaveAttribute('src', `/icons/characters/${role.artwork}`);
+      await expect(believedIcon.locator('..')).toHaveCSS('border-color', role.border);
+      await expect(believedIcon.locator('..')).toHaveCSS(
+        'transform',
+        'matrix(-0.75, 0, 0, -0.75, 0, 0)',
+      );
+      await test
+        .info()
+        .attach(role.screenshot, {
+          body: await token.screenshot({ animations: 'disabled' }),
+          contentType: 'image/png',
+        });
+    }
+
+    const phaseNav = page.getByRole('navigation', { name: 'Game phase selector' });
+    await phaseNav.getByText('Night').click();
+    await page.getByRole('button', { name: /confirm & start night/i }).click();
+    await page.getByRole('button', { name: /Go to card \d+ of \d+: Lunatic/ }).click();
+    await page.getByRole('button', { name: 'Show "THIS PLAYER IS" fullscreen' }).click();
+    const reveal = page.getByTestId('player-show-screen');
+    await expect(reveal.getByText('This player, Player 1, is:')).toBeVisible();
+    await expect(reveal.getByAltText('Lunatic')).toBeVisible();
+    await expect(reveal.getByAltText('Riot')).toHaveCount(0);
+    await reveal.getByTestId('player-show-screen-close').click();
+    await expect(reveal).not.toBeVisible();
+    await page.getByRole('button', { name: 'Show believed Demon (optional)' }).click();
+    await expect(reveal.getByText('The Lunatic believes they are:')).toBeVisible();
+    await expect(reveal.getByAltText('Riot')).toBeVisible();
+  });
+
   test('Town Square edit draft fixes invalid seating before the first Night', async ({ page }) => {
     await createAndOpenSession(page, 'Town Square Edit Test');
     await page.getByRole('button', { name: 'New Game' }).click();

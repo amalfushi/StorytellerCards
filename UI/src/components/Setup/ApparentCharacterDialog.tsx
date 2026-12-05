@@ -1,9 +1,10 @@
 /**
  * ApparentCharacterDialog — lets the Storyteller set which character a
- * concealed player (Drunk or Marionette) believes they are.
+ * concealed player (Lunatic, Drunk or Marionette) believes they are.
  *
  * - Drunk: pick any Townsfolk (the Drunk thinks they are this character)
  * - Marionette: pick any good character (they think they are this character)
+ * - Lunatic: pick any Demon
  */
 
 import { useState, useMemo, useCallback } from 'react';
@@ -20,9 +21,9 @@ import ListItemAvatar from '@mui/material/ListItemAvatar';
 import ListItemText from '@mui/material/ListItemText';
 import Typography from '@mui/material/Typography';
 import type { CharacterDef, PlayerId } from '@/types/index.ts';
-import { CharacterType } from '@/types/index.ts';
 import { getCharacterIconPath } from '@/utils/characterIcon.ts';
 import { getCharacterTypeColor } from '@/components/common/characterTypeColor.ts';
+import { getApparentCharacterCandidates } from '@/utils/characterAssignment.ts';
 
 export interface ApparentCharacterDialogProps {
   open: boolean;
@@ -30,7 +31,7 @@ export interface ApparentCharacterDialogProps {
   playerId: PlayerId;
   playerName: string;
   currentApparentCharacterId?: string;
-  /** The actual character assigned (Drunk or Marionette). */
+  /** The actual secret character assigned. */
   actualCharacter: CharacterDef;
   /** All script characters to pick from. */
   scriptCharacters: CharacterDef[];
@@ -54,24 +55,13 @@ export function ApparentCharacterDialog({
     setSelected(currentApparentCharacterId ?? '');
   }, [currentApparentCharacterId]);
 
-  const candidates = useMemo(() => {
-    if (actualCharacter.id === 'drunk') {
-      return scriptCharacters.filter((c) => c.type === CharacterType.Townsfolk && c.id !== 'drunk');
-    }
-    if (actualCharacter.id === 'marionette') {
-      return scriptCharacters.filter(
-        (c) =>
-          (c.type === CharacterType.Townsfolk || c.type === CharacterType.Outsider) &&
-          c.id !== 'marionette',
-      );
-    }
-    return scriptCharacters.filter(
-      (c) => c.type === CharacterType.Townsfolk || c.type === CharacterType.Outsider,
-    );
-  }, [actualCharacter.id, scriptCharacters]);
+  const candidates = useMemo(
+    () => getApparentCharacterCandidates(actualCharacter.id, scriptCharacters),
+    [actualCharacter.id, scriptCharacters],
+  );
 
   const handleConfirm = () => {
-    if (selected) {
+    if (candidates.some((character) => character.id === selected)) {
       onConfirm(playerId, selected);
       onClose();
     }
@@ -94,7 +84,7 @@ export function ApparentCharacterDialog({
             ? 'The Drunk thinks they are a Townsfolk. Choose which character they believe they are.'
             : actualCharacter.id === 'marionette'
               ? 'The Marionette thinks they are a good character. Choose their believed identity.'
-              : `Choose which character ${playerName} believes they are.`}
+              : 'The Lunatic thinks they are a Demon. Choose which Demon they believe they are.'}
         </Typography>
       </DialogTitle>
       <DialogContent sx={{ p: 0 }}>
@@ -139,7 +129,11 @@ export function ApparentCharacterDialog({
       </DialogContent>
       <DialogActions>
         <Button onClick={onClose}>Cancel</Button>
-        <Button variant="contained" onClick={handleConfirm} disabled={!selected}>
+        <Button
+          variant="contained"
+          onClick={handleConfirm}
+          disabled={!candidates.some((character) => character.id === selected)}
+        >
           Confirm
         </Button>
       </DialogActions>
