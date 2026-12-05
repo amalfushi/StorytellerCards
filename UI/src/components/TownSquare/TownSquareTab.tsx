@@ -7,7 +7,6 @@ import ScatterPlotIcon from '@mui/icons-material/ScatterPlot';
 import LinearScaleIcon from '@mui/icons-material/LinearScale';
 import type {
   CharacterDef,
-  Alignment,
   PlayerId,
   PlayerToken as PlayerTokenType,
   SlotId,
@@ -21,7 +20,10 @@ import { PlayerToken, SIZE_MAP } from '@/components/TownSquare/PlayerToken.tsx';
 import type { TokenSize, TownSquarePlayer } from '@/components/TownSquare/PlayerToken.tsx';
 import { TownSquareLayout } from '@/components/TownSquare/TownSquareLayout.tsx';
 import type { TokenPosition } from '@/components/TownSquare/TownSquareLayout.tsx';
-import { PlayerActionsModal } from '@/components/TownSquare/PlayerActionsModal.tsx';
+import {
+  PlayerActionsModal,
+  type PlayerCharacterUpdates,
+} from '@/components/TownSquare/PlayerActionsModal.tsx';
 import { RollForCharacterDialog } from '@/components/TownSquare/RollForCharacterDialog.tsx';
 import { TokenManager, TokenBadges } from '@/components/TownSquare/TokenManager.tsx';
 import { buildAvailableTokens } from '@/utils/buildAvailableTokens.ts';
@@ -60,6 +62,7 @@ export function TownSquareTab({
   const {
     state,
     updatePlayerState,
+    setApparentCharacter,
     removeParticipant,
     addToken,
     removeToken,
@@ -324,7 +327,7 @@ export function TownSquareTab({
   );
 
   const handleSaveCharacter = useCallback(
-    (playerId: PlayerId, updates: { characterId?: string; actualAlignment?: Alignment }) => {
+    (playerId: PlayerId, updates: PlayerCharacterUpdates) => {
       if (updates.characterId !== undefined) {
         const character = getCharacter(updates.characterId);
         const nextIsTraveller = character?.type === CharacterType.Traveller;
@@ -334,9 +337,11 @@ export function TownSquareTab({
           setParticipantTraveller(playerId, nextIsTraveller, updates.actualAlignment);
         }
       }
-      updatePlayerState(playerId, updates);
+      const { apparentCharacterId, ...characterUpdates } = updates;
+      updatePlayerState(playerId, characterUpdates);
+      if (apparentCharacterId !== undefined) setApparentCharacter(playerId, apparentCharacterId);
     },
-    [getCharacter, setParticipantTraveller, state.game, updatePlayerState],
+    [getCharacter, setApparentCharacter, setParticipantTraveller, state.game, updatePlayerState],
   );
 
   const handleManageTokens = useCallback((playerId: PlayerId) => {

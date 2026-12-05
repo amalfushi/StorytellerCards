@@ -1,9 +1,10 @@
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, within } from '@testing-library/react';
 import { NightFlashcard } from '@/components/NightPhase/NightFlashcard.tsx';
 import type { NightOrderEntry, CharacterDef } from '@/types/index.ts';
 import type { NightOrderPlayer } from '@/utils/nightOrderFilter.ts';
 import { Alignment, CharacterType } from '@/types/index.ts';
+import { getCharacter } from '@/data/characters/index.ts';
 
 // ──────────────────────────────────────────────
 // Mock data
@@ -74,6 +75,60 @@ const defaultProps = {
 // ──────────────────────────────────────────────
 
 describe('NightFlashcard', () => {
+  describe('Lunatic first-night reveals', () => {
+    const lunatic = getCharacter('lunatic')!;
+    const riot = getCharacter('riot')!;
+    const entry: NightOrderEntry = {
+      ...lunatic.firstNight!,
+      type: 'character',
+      id: lunatic.id,
+      name: lunatic.name,
+    };
+    const props = {
+      ...defaultProps,
+      entry,
+      characterDef: lunatic,
+      playerSeat: { ...mockNightOrderPlayer, characterId: 'lunatic', apparentCharacterId: 'riot' },
+      scriptCharacters: [lunatic, riot],
+    };
+
+    it('identifies the Lunatic by player name and real character without a picker', () => {
+      render(<NightFlashcard {...props} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Show "THIS PLAYER IS" fullscreen' }));
+      const reveal = within(screen.getByTestId('player-show-screen'));
+      expect(reveal.getByText('This player, Charlie, is:')).toBeInTheDocument();
+      expect(reveal.getByAltText('Lunatic')).toBeInTheDocument();
+      expect(reveal.queryByAltText('Riot')).not.toBeInTheDocument();
+      expect(reveal.queryByRole('combobox')).not.toBeInTheDocument();
+    });
+
+    it('shows the believed Demon only through a separate optional reveal', () => {
+      const onToggleSubAction = vi.fn();
+      render(<NightFlashcard {...props} onToggleSubAction={onToggleSubAction} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Show believed Demon (optional)' }));
+      const reveal = within(screen.getByTestId('player-show-screen'));
+      expect(reveal.getByText('The Lunatic believes they are:')).toBeInTheDocument();
+      expect(reveal.getByAltText('Riot')).toBeInTheDocument();
+      expect(reveal.queryByAltText('Lunatic')).not.toBeInTheDocument();
+      expect(onToggleSubAction).not.toHaveBeenCalled();
+    });
+
+    it('omits the optional reveal when the believed character is unknown', () => {
+      render(
+        <NightFlashcard
+          {...props}
+          playerSeat={{ ...props.playerSeat, apparentCharacterId: undefined }}
+        />,
+      );
+      expect(screen.queryByRole('button', { name: /Show believed Demon/ })).not.toBeInTheDocument();
+    });
+
+    it('omits the optional reveal on subsequent nights', () => {
+      render(<NightFlashcard {...props} entry={{ ...entry, ...lunatic.otherNights! }} />);
+      expect(screen.queryByRole('button', { name: /Show believed Demon/ })).not.toBeInTheDocument();
+    });
+  });
+
   it('renders without crashing with valid props', () => {
     const { container } = render(<NightFlashcard {...defaultProps} />);
     expect(container.firstChild).toBeInTheDocument();

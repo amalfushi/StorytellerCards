@@ -19,11 +19,16 @@ import PersonRemoveIcon from '@mui/icons-material/PersonRemove';
 import TokenIcon from '@mui/icons-material/Token';
 import SwapHorizIcon from '@mui/icons-material/SwapHoriz';
 import CasinoIcon from '@mui/icons-material/Casino';
-import type { CharacterDef, Alignment, PlayerId } from '@/types/index.ts';
+import type { CharacterDef, Alignment, PlayerGameState, PlayerId } from '@/types/index.ts';
 import type { TownSquarePlayer } from '@/components/TownSquare/PlayerToken.tsx';
 import { getCharacterTypeColor } from '@/components/common/characterTypeColor.ts';
 import { getCharacterIconPath } from '@/utils/characterIcon.ts';
-import { filterCharacterDropdownOptions } from '@/utils/characterAssignment.ts';
+import {
+  apparentCharacterIdAfterAssignment,
+  CONCEALMENT_CHARACTER_IDS,
+  filterCharacterDropdownOptions,
+  getApparentCharacterCandidates,
+} from '@/utils/characterAssignment.ts';
 
 /** Type display order for grouping in the character selector. */
 const TYPE_ORDER = ['Townsfolk', 'Outsider', 'Minion', 'Demon', 'Traveller'];
@@ -31,9 +36,12 @@ const TYPE_ORDER = ['Townsfolk', 'Outsider', 'Minion', 'Demon', 'Traveller'];
 /** Character option extended with section info for the grouped Autocomplete. */
 type PlayerActionKey = PlayerId | number;
 type PlayerActionHandler = ((value: PlayerId) => void) | ((value: number) => void);
+export type PlayerCharacterUpdates = Partial<
+  Pick<PlayerGameState, 'characterId' | 'actualAlignment' | 'apparentCharacterId'>
+>;
 type SaveCharacterHandler =
-  | ((value: PlayerId, updates: { characterId?: string; actualAlignment?: Alignment }) => void)
-  | ((value: number, updates: { characterId?: string; actualAlignment?: Alignment }) => void);
+  | ((value: PlayerId, updates: PlayerCharacterUpdates) => void)
+  | ((value: number, updates: PlayerCharacterUpdates) => void);
 
 function playerDisplayName(player: TownSquarePlayer): string {
   return player.name ?? player['playerName'] ?? 'Unknown player';
@@ -118,7 +126,7 @@ export function PlayerActionsModal({
 
   return (
     <PlayerActionsModalInner
-      key={`${player.playerId}-${player.characterId}-${player.actualAlignment}`}
+      key={`${player.playerId}-${player.characterId}-${player.actualAlignment}-${player.apparentCharacterId ?? ''}`}
       player={player}
       showCharacters={showCharacters}
       scriptCharacters={scriptCharacters}
@@ -166,6 +174,11 @@ function PlayerActionsModalInner({
   const [characterId, setCharacterId] = useState(player.characterId ?? '');
   const [actualAlignment, setActualAlignment] = useState<Alignment>(
     player.actualAlignment ?? 'Unknown',
+  );
+  const [apparentCharacterId, setApparentCharacterId] = useState(player.apparentCharacterId ?? '');
+  const apparentOptions = useMemo(
+    () => getApparentCharacterCandidates(characterId, scriptCharacters),
+    [characterId, scriptCharacters],
   );
 
   const characterOptions = useMemo(() => {
@@ -246,20 +259,18 @@ function PlayerActionsModalInner({
 
   const handleSaveCharacter = () => {
     const key = playerActionKey(player);
+    const updates: PlayerCharacterUpdates = { characterId, actualAlignment };
+    if (CONCEALMENT_CHARACTER_IDS.has(characterId) || player.apparentCharacterId) {
+      updates.apparentCharacterId = apparentCharacterIdAfterAssignment(
+        apparentCharacterId,
+        characterId,
+        scriptCharacters,
+      );
+    }
     if (typeof key === 'number') {
-      (
-        onSaveCharacter as (
-          value: number,
-          updates: { characterId?: string; actualAlignment?: Alignment },
-        ) => void
-      )(key, { characterId, actualAlignment });
+      (onSaveCharacter as (value: number, updates: PlayerCharacterUpdates) => void)(key, updates);
     } else {
-      (
-        onSaveCharacter as (
-          value: PlayerId,
-          updates: { characterId?: string; actualAlignment?: Alignment },
-        ) => void
-      )(key, { characterId, actualAlignment });
+      (onSaveCharacter as (value: PlayerId, updates: PlayerCharacterUpdates) => void)(key, updates);
     }
     onClose();
   };
@@ -416,7 +427,13 @@ function PlayerActionsModalInner({
             <Autocomplete
               options={characterOptions}
               value={selectedOption}
-              onChange={(_, newVal) => setCharacterId(newVal?.id ?? '')}
+              onChange={(_, newVal) => {
+                const nextId = newVal?.id ?? '';
+                setCharacterId(nextId);
+                setApparentCharacterId(
+                  apparentCharacterIdAfterAssignment(apparentCharacterId, nextId, scriptCharacters),
+                );
+              }}
               getOptionLabel={(opt) => opt.name}
               groupBy={(opt) => `${opt.section} — ${opt.type}`}
               isOptionEqualToValue={(opt, val) => opt.id === val.id}
@@ -475,6 +492,23 @@ function PlayerActionsModalInner({
               clearOnEscape
               data-testid="character-autocomplete"
             />
+
+            {CONCEALMENT_CHARACTER_IDS.has(characterId) && (
+              <Autocomplete
+                options={apparentOptions}
+                value={
+                  apparentOptions.find((character) => character.id === apparentCharacterId) ?? null
+                }
+                onChange={(_, character) => setApparentCharacterId(character?.id ?? '')}
+                getOptionLabel={(character) => character.name}
+                isOptionEqualToValue={(option, value) => option.id === value.id}
+                renderInput={(params) => (
+                  <TextField {...params} label="Believed character" size="small" />
+                )}
+                size="small"
+                fullWidth
+              />
+            )}
 
             <Box>
               <Typography variant="body2" color="text.secondary" gutterBottom>

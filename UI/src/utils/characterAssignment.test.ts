@@ -3,6 +3,7 @@ import {
   apparentCharacterIdAfterAssignment,
   countCharacterCopies,
   filterPlayerAssignableCharacters,
+  getApparentCharacterCandidates,
   isCharacterUnavailableForAssignment,
   randomlyAssignCharacters,
 } from './characterAssignment';
@@ -66,6 +67,34 @@ function assign(
 ): Record<PlayerId, PlayerGameState> {
   return randomlyAssignCharacters(participants, makePlayerState(participants), pool, distribution);
 }
+
+describe('secret character identities', () => {
+  const characters = [
+    makeChar('noble', 'Townsfolk'),
+    makeChar('butler', 'Outsider'),
+    makeChar('poisoner', 'Minion'),
+    makeChar('imp', 'Demon'),
+    makeChar('riot', 'Demon'),
+  ];
+
+  it.each([
+    ['lunatic', ['imp', 'riot']],
+    ['drunk', ['noble']],
+    ['marionette', ['noble', 'butler']],
+    ['noble', []],
+  ] as const)('offers eligible believed characters for %s', (actual, expected) => {
+    expect(
+      getApparentCharacterCandidates(actual, characters).map((character) => character.id),
+    ).toEqual(expected);
+  });
+
+  it('preserves a Lunatic Demon identity but clears an incompatible identity on reassignment', () => {
+    expect(apparentCharacterIdAfterAssignment('imp', 'lunatic', characters)).toBe('imp');
+    expect(apparentCharacterIdAfterAssignment('imp', 'drunk', characters)).toBe('');
+    expect(apparentCharacterIdAfterAssignment('noble', 'lunatic', characters)).toBe('');
+    expect(apparentCharacterIdAfterAssignment('noble', 'marionette', characters)).toBe('noble');
+  });
+});
 
 describe('filterPlayerAssignableCharacters', () => {
   it('excludes Travellers, Fabled, and Loric setup powers from player assignment pools', () => {

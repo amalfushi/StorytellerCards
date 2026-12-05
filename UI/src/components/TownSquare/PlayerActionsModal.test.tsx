@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { PlayerActionsModal } from '@/components/TownSquare/PlayerActionsModal.tsx';
+import { getCharacter } from '@/data/characters/index.ts';
 import type { CharacterDef } from '@/types/index.ts';
 import type { TownSquarePlayer } from '@/components/TownSquare/PlayerToken.tsx';
 import { Alignment, CharacterType } from '@/types/index.ts';
@@ -116,6 +117,42 @@ const defaultHandlers = () => ({
 // ──────────────────────────────────────────────
 
 describe('PlayerActionsModal', () => {
+  it.each([
+    ['lunatic', 'imp', Alignment.Good],
+    ['drunk', 'noble', Alignment.Good],
+    ['marionette', 'noble', Alignment.Evil],
+  ] as const)(
+    'saves a believed character from the %s player editor',
+    (actual, apparent, alignment) => {
+      const handlers = defaultHandlers();
+      render(
+        <PlayerActionsModal
+          open
+          player={{
+            ...alivePlayer,
+            name: 'Alice',
+            seatNumber: 1,
+            characterId: actual,
+            actualAlignment: alignment,
+          }}
+          showCharacters
+          scriptCharacters={[...scriptCharacters, getCharacter(actual)!]}
+          {...handlers}
+        />,
+      );
+      const believedInput = screen.getByRole('combobox', { name: 'Believed character' });
+      fireEvent.change(believedInput, { target: { value: getCharacter(apparent)!.name } });
+      fireEvent.keyDown(believedInput, { key: 'ArrowDown' });
+      fireEvent.keyDown(believedInput, { key: 'Enter' });
+      fireEvent.click(screen.getByRole('button', { name: /Save/i }));
+      expect(handlers.onSaveCharacter).toHaveBeenCalledWith('player-1', {
+        characterId: actual,
+        actualAlignment: alignment,
+        apparentCharacterId: apparent,
+      });
+    },
+  );
+
   // ── Render guards ──
 
   it('does not render when open=false', () => {

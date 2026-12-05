@@ -98,7 +98,7 @@ export const PlayerToken = memo(function PlayerToken({
   size,
   apparentCharacterDef,
 }: PlayerTokenProps) {
-  const [detailOpen, setDetailOpen] = useState(false);
+  const [detailCharacter, setDetailCharacter] = useState<CharacterDef | null>(null);
 
   const aliveStatus = player.alive ? 'alive' : 'dead';
   const displayName = player.name ?? player['playerName'] ?? 'Unknown player';
@@ -172,7 +172,7 @@ export const PlayerToken = memo(function PlayerToken({
   const handleIconClick = (e: React.MouseEvent) => {
     e.stopPropagation();
     if (characterDef) {
-      setDetailOpen(true);
+      setDetailCharacter(characterDef);
     }
   };
 
@@ -189,55 +189,94 @@ export const PlayerToken = memo(function PlayerToken({
   const displayTypeColor = displayCharacterDef
     ? getCharacterTypeColor(displayCharacterDef.type)
     : '#9e9e9e';
+  const apparentTypeColor = apparentCharacterDef
+    ? getCharacterTypeColor(apparentCharacterDef.type)
+    : '#9e9e9e';
 
   const tokenContent = (
     <>
-      {/* ── Character icon: visible in night view, or always for travellers ── */}
-      {showIcon && player.gainedAbility ? (
-        <Box onClick={handleIconClick} sx={{ cursor: characterDef ? 'pointer' : 'default' }}>
-          <OverlayToken
-            baseCharacterId={displayCharacterId ?? ''}
-            gainedCharacterId={player.gainedAbility.characterId}
-            size={s.icon}
-          />
-        </Box>
-      ) : (
-        showIcon && (
-          <CharacterIconImage
-            characterId={displayCharacterId ?? ''}
-            characterName={displayCharacterDef?.name ?? '?'}
-            typeColor={displayTypeColor}
-            size={s.icon}
-            borderColor={getAlignmentBorderColor(
-              showCharacters ? player.actualAlignment : displayAlignment,
-              displayTypeColor,
-            )}
-            alignment={showCharacters ? player.actualAlignment : displayAlignment}
-            onClick={handleIconClick}
-          />
-        )
-      )}
+      <Box
+        sx={{
+          display: 'flex',
+          alignItems: 'flex-end',
+          justifyContent: 'center',
+          gap: 0.5,
+          maxWidth: '100%',
+        }}
+      >
+        <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', minWidth: 0 }}>
+          {/* ── Character icon: visible in night view, or always for travellers ── */}
+          {showIcon && player.gainedAbility ? (
+            <Box onClick={handleIconClick} sx={{ cursor: characterDef ? 'pointer' : 'default' }}>
+              <OverlayToken
+                baseCharacterId={displayCharacterId ?? ''}
+                gainedCharacterId={player.gainedAbility.characterId}
+                size={s.icon}
+              />
+            </Box>
+          ) : (
+            showIcon && (
+              <CharacterIconImage
+                characterId={displayCharacterId ?? ''}
+                characterName={displayCharacterDef?.name ?? '?'}
+                typeColor={displayTypeColor}
+                size={s.icon}
+                borderColor={getAlignmentBorderColor(
+                  showCharacters ? player.actualAlignment : displayAlignment,
+                  displayTypeColor,
+                )}
+                alignment={showCharacters ? player.actualAlignment : displayAlignment}
+                onClick={handleIconClick}
+              />
+            )
+          )}
 
-      {/* ── Night view: abbreviated character name ── */}
-      {showCharacters && (
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.25, maxWidth: '100%' }}>
-          <Typography
-            noWrap
-            sx={{
-              fontSize: s.metaFont,
-              fontWeight: 600,
-              lineHeight: 1.15,
-              maxWidth: '100%',
-              textAlign: 'center',
-              overflow: 'hidden',
-              textOverflow: 'ellipsis',
-              color: 'text.primary',
-            }}
-          >
-            {characterDef ? abbreviateName(characterDef.name) : '—'}
-          </Typography>
-          {/* Show apparent identity indicator in visible mode */}
-          {apparentCharacterDef && (
+          {/* ── Night view: abbreviated character name ── */}
+          {showCharacters && (
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.25, maxWidth: '100%' }}>
+              <Typography
+                noWrap
+                sx={{
+                  fontSize: s.metaFont,
+                  fontWeight: 600,
+                  lineHeight: 1.15,
+                  maxWidth: '100%',
+                  textAlign: 'center',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  color: 'text.primary',
+                }}
+              >
+                {characterDef ? abbreviateName(characterDef.name) : '—'}
+              </Typography>
+            </Box>
+          )}
+        </Box>
+        {showCharacters && apparentCharacterDef && (
+          <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', minWidth: 0 }}>
+            <Box
+              sx={{
+                width: s.icon * 0.75,
+                height: s.icon * 0.75,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              <CharacterIconImage
+                characterId={apparentCharacterDef.id}
+                characterName={apparentCharacterDef.name}
+                typeColor={apparentTypeColor}
+                size={s.icon}
+                alignment={apparentCharacterDef.defaultAlignment}
+                borderColor={getAlignmentBorderColor(player.actualAlignment, apparentTypeColor)}
+                sx={{ transform: 'rotate(180deg) scale(0.75)' }}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  setDetailCharacter(apparentCharacterDef);
+                }}
+              />
+            </Box>
             <Typography
               component="span"
               title={`Believes: ${apparentCharacterDef.name}`}
@@ -250,9 +289,9 @@ export const PlayerToken = memo(function PlayerToken({
             >
               →{abbreviateName(apparentCharacterDef.name, 5)}
             </Typography>
-          )}
-        </Box>
-      )}
+          </Box>
+        )}
+      </Box>
 
       {/* ── Player name ── */}
       <Typography
@@ -381,9 +420,9 @@ export const PlayerToken = memo(function PlayerToken({
 
         {/* Character Detail Modal */}
         <CharacterDetailModal
-          open={detailOpen}
-          character={characterDef ?? null}
-          onClose={() => setDetailOpen(false)}
+          open={detailCharacter !== null}
+          character={detailCharacter}
+          onClose={() => setDetailCharacter(null)}
         />
       </>
     );
@@ -404,9 +443,9 @@ export const PlayerToken = memo(function PlayerToken({
 
       {/* Character Detail Modal */}
       <CharacterDetailModal
-        open={detailOpen}
-        character={characterDef ?? null}
-        onClose={() => setDetailOpen(false)}
+        open={detailCharacter !== null}
+        character={detailCharacter}
+        onClose={() => setDetailCharacter(null)}
       />
     </>
   );

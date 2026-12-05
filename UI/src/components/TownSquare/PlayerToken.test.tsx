@@ -4,6 +4,7 @@ import { PlayerToken, SIZE_MAP } from '@/components/TownSquare/PlayerToken.tsx';
 import type { CharacterDef } from '@/types/index.ts';
 import type { TownSquarePlayer } from '@/components/TownSquare/PlayerToken.tsx';
 import { CharacterType, Alignment } from '@/types/index.ts';
+import { getCharacter } from '@/data/characters/index.ts';
 
 // ──────────────────────────────────────────────
 // Mock CharacterDetailModal
@@ -111,6 +112,75 @@ const travellerPlayer: TownSquarePlayer = {
 // ──────────────────────────────────────────────
 
 describe('PlayerToken', () => {
+  it.each([
+    ['lunatic', 'riot', Alignment.Good, '_e.webp', '#1976d2'],
+    ['drunk', 'noble', Alignment.Good, '_g.webp', '#1976d2'],
+    ['marionette', 'noble', Alignment.Evil, '_g.webp', '#d32f2f'],
+  ] as const)(
+    'shows the %s believed icon with native artwork and the player alignment ring',
+    (actual, apparent, alignment, suffix, borderColor) => {
+      const believed = getCharacter(apparent)!;
+      render(
+        <PlayerToken
+          size="small"
+          player={{
+            ...alivePlayer,
+            characterId: actual,
+            apparentCharacterId: apparent,
+            actualAlignment: alignment,
+          }}
+          characterDef={getCharacter(actual)}
+          apparentCharacterDef={believed}
+          showCharacters
+          isSelected={false}
+          onClick={vi.fn()}
+        />,
+      );
+      const icon = screen.getByAltText(believed.name);
+      expect(icon.getAttribute('src')).toContain(suffix);
+      expect(icon.parentElement).toHaveStyle({
+        borderColor,
+        transform: 'rotate(180deg) scale(0.75)',
+      });
+      expect(screen.getByTitle(`Believes: ${believed.name}`)).toBeInTheDocument();
+    },
+  );
+
+  it('keeps both secret identities hidden from the day view', () => {
+    render(
+      <PlayerToken
+        size="small"
+        player={{ ...alivePlayer, characterId: 'lunatic', apparentCharacterId: 'riot' }}
+        characterDef={getCharacter('lunatic')}
+        apparentCharacterDef={getCharacter('riot')}
+        showCharacters={false}
+        isSelected={false}
+        onClick={vi.fn()}
+      />,
+    );
+    expect(screen.queryByAltText('Lunatic')).not.toBeInTheDocument();
+    expect(screen.queryByAltText('Riot')).not.toBeInTheDocument();
+    expect(screen.queryByTitle('Believes: Riot')).not.toBeInTheDocument();
+  });
+
+  it('opens the believed character details without opening player actions', () => {
+    const onClick = vi.fn();
+    render(
+      <PlayerToken
+        size="small"
+        player={{ ...alivePlayer, characterId: 'lunatic', apparentCharacterId: 'riot' }}
+        characterDef={getCharacter('lunatic')}
+        apparentCharacterDef={getCharacter('riot')}
+        showCharacters
+        isSelected={false}
+        onClick={onClick}
+      />,
+    );
+    fireEvent.click(screen.getByAltText('Riot'));
+    expect(screen.getByTestId('character-detail-modal')).toHaveTextContent('Riot');
+    expect(onClick).not.toHaveBeenCalled();
+  });
+
   const defaultProps = {
     showCharacters: false,
     isSelected: false,

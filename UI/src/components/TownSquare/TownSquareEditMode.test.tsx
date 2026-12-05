@@ -3,6 +3,7 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import type { Game, Player, PlayerGameState } from '@/types/index.ts';
 import { Alignment, Phase } from '@/types/index.ts';
 import { TownSquareEditMode } from './TownSquareEditMode.tsx';
+import { getCharacter } from '@/data/characters/index.ts';
 
 const players: Player[] = [
   { id: 'p1', name: 'Alice' },
@@ -46,6 +47,7 @@ const game: Game = {
 };
 
 const characters = [
+  getCharacter('lunatic')!,
   {
     id: 'washerwoman',
     name: 'Washerwoman',
@@ -310,6 +312,28 @@ describe('TownSquareEditMode', () => {
     fireEvent.click(screen.getByRole('button', { name: /save changes/i }));
 
     expect(onSave.mock.calls[0][2].p1.apparentCharacterId).toBe('');
+  });
+
+  it('saves a Lunatic believed identity even when that Demon is already assigned', () => {
+    const { onSave } = renderEditor({
+      ...game,
+      inPlayCharacterIds: ['lunatic', 'imp'],
+      playerState: { ...game.playerState, p1: makeState('lunatic') },
+    });
+    fireEvent.click(screen.getByTestId('edit-player-p1'));
+    fireEvent.mouseDown(screen.getByLabelText('believed character for Alice'));
+    const list = within(screen.getByRole('listbox'));
+    expect(list.queryByRole('option', { name: 'Washerwoman' })).not.toBeInTheDocument();
+    fireEvent.click(list.getByRole('option', { name: 'Imp' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    fireEvent.click(screen.getByRole('button', { name: /review & save/i }));
+    fireEvent.click(screen.getByRole('button', { name: /save changes/i }));
+    expect(onSave.mock.calls[0][2].p1).toEqual(
+      expect.objectContaining({
+        characterId: 'lunatic',
+        apparentCharacterId: 'imp',
+      }),
+    );
   });
 
   it('shows only Character Selection when the game has no character pool', () => {

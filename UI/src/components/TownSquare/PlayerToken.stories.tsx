@@ -1,5 +1,8 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import Box from '@mui/material/Box';
+import { expect, within } from 'storybook/test';
+import { getCharacter } from '@/data/characters/index.ts';
+import { Alignment } from '@/types/index.ts';
 import { PlayerToken, SIZE_MAP } from './PlayerToken';
 import { TokenBadges } from './TokenManager';
 import {
@@ -109,6 +112,73 @@ export const DayViewAlive: Story = {
     player: alicePlayer,
     characterDef: char('noble'),
     showCharacters: false,
+  },
+};
+
+/** A Good Lunatic keeps the Demon's red artwork inside a blue, inverted believed token. */
+export const LunaticBelievingRiot: Story = {
+  render: (args) => (
+    <Box sx={{ width: SIZE_MAP[args.size].width, height: SIZE_MAP[args.size].height }}>
+      <PlayerToken {...args} />
+    </Box>
+  ),
+  args: {
+    player: {
+      ...alicePlayer,
+      characterId: 'lunatic',
+      apparentCharacterId: 'riot',
+      actualAlignment: Alignment.Good,
+    },
+    characterDef: getCharacter('lunatic'),
+    apparentCharacterDef: getCharacter('riot'),
+    showCharacters: true,
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const actualIcon = canvas.getByAltText('Lunatic');
+    const fakeIcon = canvas.getByAltText('Riot');
+    await expect(fakeIcon).toHaveAttribute('src', '/icons/characters/riotIcon_e.webp');
+    await expect(fakeIcon.parentElement).toHaveStyle({ borderColor: '#1976d2' });
+    const actualBounds = actualIcon.parentElement!.getBoundingClientRect();
+    const fakeBounds = fakeIcon.parentElement!.getBoundingClientRect();
+    const tokenBounds = canvas
+      .getByRole('button', { name: 'Alice, Seat 1, alive' })
+      .getBoundingClientRect();
+    await expect(fakeBounds.width).toBeLessThan(actualBounds.width);
+    await expect(fakeBounds.left).toBeGreaterThanOrEqual(actualBounds.right);
+    await expect(fakeBounds.right).toBeLessThanOrEqual(tokenBounds.right);
+    await expect(fakeBounds.bottom).toBeLessThanOrEqual(tokenBounds.bottom);
+    await expect(fakeIcon.parentElement).toHaveStyle({
+      transform: 'matrix(-0.75, 0, 0, -0.75, 0, 0)',
+    });
+    await expect(canvas.getByTitle('Believes: Riot')).toBeVisible();
+  },
+};
+
+/** Smallest token layout on a phone still fits both identities without clipping. */
+export const LunaticBelievingRiotMobile: Story = {
+  ...LunaticBelievingRiot,
+  args: { ...LunaticBelievingRiot.args, size: 'small' },
+  globals: { viewport: { value: 'mobile1', isRotated: false } },
+};
+
+/** A Marionette displays Good character artwork inside the actual Evil alignment ring. */
+export const MarionetteBelievingNoble: Story = {
+  args: {
+    player: {
+      ...alicePlayer,
+      characterId: 'marionette',
+      apparentCharacterId: 'noble',
+      actualAlignment: Alignment.Evil,
+    },
+    characterDef: getCharacter('marionette'),
+    apparentCharacterDef: getCharacter('noble'),
+    showCharacters: true,
+  },
+  play: async ({ canvasElement }) => {
+    const icon = within(canvasElement).getByAltText('Noble');
+    await expect(icon).toHaveAttribute('src', '/icons/characters/nobleIcon_g.webp');
+    await expect(icon.parentElement).toHaveStyle({ borderColor: '#d32f2f' });
   },
 };
 

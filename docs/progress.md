@@ -1,6 +1,6 @@
 # Storyteller Cards — Progress Tracking
 
-> Last updated: 2026-12-03
+> Last updated: 2026-12-04
 
 ## Milestone Overview
 
@@ -69,6 +69,13 @@
 - A normal Standard Lunatic pre-roll honors its secret character types and keeps its other legal choices. The Storyteller-only **Force 3x Demons Rolled** checkbox replaces that offer with up to three distinct fake Demons and a fourth-Demon mulligan, all secretly Lunatic, including optional Legion offers. Unchecking restores the exact original offer; both the checkbox and its original offer persist through reload and API synchronization. Older all-fake forced offers are recognized even without an original snapshot; unchecking rebuilds a mixed offer from their saved secret types. Regeneration remains free to roll off Lunatic even when checked. Sparse Demon scripts use every available distinct Demon without blocking, and a decoy never simultaneously means a real Demon in the same offer. Phone-width warnings stack their content without clipping; controls and hidden-role warnings never enter the private handoff.
 - Validation: 4445 UI unit tests passing, 3 skipped; 237 Storybook browser tests passing, including separate Standard and Legion reversible-checkbox interactions; API unit and HTTP JSON roundtrip suites passing, including the saved original Lunatic offer; the private handoff / mulligan / reload / final assignment Playwright scenario passing with a persisted non-default distribution, plus phone-width Lunatic rerolls off/on, transfers between pending players, unique warnings, declined offers, checkbox restoration after reload, and the private fake-Demon mulligan; TypeScript, targeted ESLint, and formatting checks passing.
 
+## M46 Secret Character Presentation Follow-up
+
+- Manual assignment, the Town Square player editor, the Players tab, and the Edit Seating drawer now support believed identities for Lunatic, Drunk, and Marionette. Lunatic identities are Demons, Drunk identities are Townsfolk, and Marionette identities are Townsfolk or Outsiders. Already-assigned characters remain eligible as fake identities; incompatible identities are cleared when changing the actual role.
+- Town Square shows the actual character beside a smaller, upside-down believed-character icon and the identity arrow. The believed icon keeps its native artwork while its ring follows the player's actual alignment (for example, a Good Lunatic believing Riot has red Riot artwork with a blue ring). Both identities stay hidden in day/safe mode.
+- The Lunatic's first-night **THIS PLAYER IS** reveal now identifies the Lunatic by player name and real character without a manual character picker. A separate **Show believed Demon (optional)** action displays the saved believed Demon without automatically disclosing it on the required reveal.
+- Validation: 4466 UI unit tests passing, 3 skipped; 243 Storybook browser tests passing, including compact-card geometry and both reveal interactions. The full-stack lifecycle regression covers manual assignment through both player editors, reload persistence, duplicate fake identities, Town Square artwork/rings, and the Lunatic's two first-night reveal screens.
+
 ## Deployment Build Follow-up
 
 - Corrected the Vitest 4 configuration used by the production UI build: coverage settings belong at the top level, and inline projects declare inheritance without the standalone-project helper. Existing coverage thresholds are unchanged.
@@ -89,16 +96,17 @@
 - **Same-origin architecture in M33** — Vite proxy in dev (`/api` → `:3001`), Go static file serving in production. Eliminated all CORS configuration, `isPrivateOrigin()`, and cross-origin complexity
 - **Playwright E2E testing in M34** — three-level integration testing strategy: Go model roundtrip tests (catch field parity), Playwright game lifecycle (catch UI→API gaps), Playwright cross-device sync (catch SSE/sync bugs)
 
-## Verification (as of M45 complete)
+## Verification (as of M46 secret character presentation)
 
 - TypeScript: 0 errors
 - ESLint: 0 errors
-- Tests: 4385 passing, 3 skipped (101 discovered test files)
-- Coverage: Stmts 82.51%, Branch 74.82%, Funcs 79.27%, Lines 85.12%
-- Storybook: 30 story files, 233 stories incl. `play()` interaction tests
+- Tests: 4466 passing, 3 skipped (101 discovered test files)
+- Coverage (last recorded baseline): Stmts 82.51%, Branch 74.82%, Funcs 79.27%, Lines 85.12%
+- Storybook: 30 story files, 243 stories incl. `play()` interaction tests
 - Go build: success
 - Go tests: all passing (handlers, sse, storage packages + roundtrip integration tests)
 - Characters: 179 total (69 Townsfolk, 23 Outsiders, 27 Minions, 19 Demons, 14 Fabled, 18 Travellers, 9 Loric)
 - Character icons: 179 base + 312 alignment variants (156 `_e` + 156 `_g`)
 - Playwright E2E: 3 spec files covering lifecycle, cross-device sync, and the
-  full game journey; all release-validation suites passed
+  full game journey; 12 lifecycle scenarios pass, including secret identity presentation.
+  Sync and journey retain their previous release-validation results.

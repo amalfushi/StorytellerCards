@@ -57,8 +57,10 @@ import {
 } from '@/utils/seating/index.ts';
 import {
   apparentCharacterIdAfterAssignment,
+  CONCEALMENT_CHARACTER_IDS,
   countCharacterCopies,
   filterPlayerAssignableCharacters,
+  getApparentCharacterCandidates,
   isCharacterUnavailableForAssignment,
 } from '@/utils/characterAssignment.ts';
 import {
@@ -389,12 +391,13 @@ export function TownSquareEditMode({
             apparentCharacterId: apparentCharacterIdAfterAssignment(
               state.apparentCharacterId,
               characterId,
+              scriptCharacters,
             ),
           },
         };
       });
     },
-    [focusedCharacterPool],
+    [focusedCharacterPool, scriptCharacters],
   );
 
   const handleSave = () => {
@@ -764,6 +767,36 @@ export function TownSquareEditMode({
                   </Select>
                 )}
               </>
+            )}
+            {focusedState && CONCEALMENT_CHARACTER_IDS.has(focusedState.characterId) && (
+              <Box sx={{ mt: 1.5 }}>
+                <Typography variant="body2">Believed character</Typography>
+                <Select
+                  fullWidth
+                  size="small"
+                  displayEmpty
+                  value={focusedState.apparentCharacterId ?? ''}
+                  inputProps={{ 'aria-label': `believed character for ${focusedPlayer.name}` }}
+                  onChange={(event) => {
+                    const apparentCharacterId = String(event.target.value);
+                    setDraftPlayerState((current) => ({
+                      ...current,
+                      [focusedPlayer.id]: { ...current[focusedPlayer.id], apparentCharacterId },
+                    }));
+                  }}
+                >
+                  <MenuItem value="">
+                    <em>Not selected</em>
+                  </MenuItem>
+                  {getApparentCharacterCandidates(focusedState.characterId, scriptCharacters).map(
+                    (character) => (
+                      <MenuItem key={character.id} value={character.id}>
+                        {character.name}
+                      </MenuItem>
+                    ),
+                  )}
+                </Select>
+              </Box>
             )}
             <Button fullWidth sx={{ mt: 2 }} onClick={() => setFocusedPlayerId(null)}>
               Done

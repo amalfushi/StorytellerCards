@@ -11,6 +11,7 @@ export interface NightOrderPlayer {
   playerName: string;
   seat: number;
   characterId: string;
+  apparentCharacterId?: string;
   alive: boolean;
   actualAlignment: Alignment;
   tokens?: PlayerToken[];
@@ -161,6 +162,9 @@ function shouldShowStructuralEntry(
  * Collect player names for a given character ID from the player list.
  * Used by night flashcards to show all players who share a character (e.g. Legion).
  */
-export function getPlayerNamesForCharacter(characterId: string, players: NightOrderPlayer[]): string[] {
+export function getPlayerNamesForCharacter(
+  characterId: string,
+  players: NightOrderPlayer[],
+): string[] {
   return players.filter((p) => p.characterId === characterId).map((p) => p.playerName);
 }

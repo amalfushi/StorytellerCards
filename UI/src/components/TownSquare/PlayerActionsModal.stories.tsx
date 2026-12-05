@@ -1,6 +1,8 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { fn, within, userEvent, expect } from 'storybook/test';
 import { PlayerActionsModal } from './PlayerActionsModal';
+import { getCharacter } from '@/data/characters/index.ts';
+import { Alignment } from '@/types/index.ts';
 import {
   alicePlayer,
   bobPlayer,
@@ -79,6 +81,28 @@ export const HiddenModeAlivePlayer: Story = {
   args: {
     player: alicePlayer,
     showCharacters: false,
+  },
+};
+
+/** Manual assignment lets a Storyteller set the Lunatic's believed Demon without drafting. */
+export const ManualLunaticIdentity: Story = {
+  args: {
+    player: { ...alicePlayer, characterId: 'lunatic', actualAlignment: Alignment.Good },
+    showCharacters: true,
+    scriptCharacters: [...scriptCharacters, getCharacter('lunatic')!],
+    onSaveCharacter: fn(),
+  },
+  play: async ({ canvasElement, args }) => {
+    const body = within(canvasElement.ownerDocument.body);
+    const input = body.getByRole('combobox', { name: 'Believed character' });
+    await userEvent.click(input);
+    await userEvent.click(body.getByRole('option', { name: 'Imp' }));
+    await userEvent.click(body.getByRole('button', { name: /Save/i }));
+    await expect(args.onSaveCharacter).toHaveBeenCalledWith(alicePlayer.playerId, {
+      characterId: 'lunatic',
+      actualAlignment: Alignment.Good,
+      apparentCharacterId: 'imp',
+    });
   },
 };
 

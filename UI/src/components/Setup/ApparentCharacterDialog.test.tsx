@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { ApparentCharacterDialog } from '@/components/Setup/ApparentCharacterDialog.tsx';
+import { getCharacter } from '@/data/characters/index.ts';
 import type { CharacterDef } from '@/types/index.ts';
 import { Alignment, CharacterType } from '@/types/index.ts';
 
@@ -82,6 +83,30 @@ describe('ApparentCharacterDialog', () => {
   it('renders dialog title with player name', () => {
     render(<ApparentCharacterDialog {...defaultProps} />);
     expect(screen.getByText(/Identity Concealment — Player 1/)).toBeInTheDocument();
+  });
+
+  it('lets a Lunatic choose only a Demon identity', () => {
+    const onConfirm = vi.fn();
+    render(
+      <ApparentCharacterDialog
+        {...defaultProps}
+        actualCharacter={getCharacter('lunatic')!}
+        scriptCharacters={[...scriptCharacters, getCharacter('riot')!, getCharacter('imp')!]}
+        onConfirm={onConfirm}
+      />,
+    );
+    expect(screen.getByText(/Lunatic thinks they are a Demon/)).toBeInTheDocument();
+    expect(screen.getByTestId('candidate-imp')).toBeInTheDocument();
+    expect(screen.queryByTestId('candidate-washerwoman')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('candidate-butler')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('candidate-riot'));
+    fireEvent.click(screen.getByRole('button', { name: /Confirm/i }));
+    expect(onConfirm).toHaveBeenCalledWith('player-1', 'riot');
+  });
+
+  it('does not confirm a stale, ineligible believed identity', () => {
+    render(<ApparentCharacterDialog {...defaultProps} currentApparentCharacterId="butler" />);
+    expect(screen.getByRole('button', { name: /Confirm/i })).toBeDisabled();
   });
 
   it('shows Drunk-specific instructions', () => {

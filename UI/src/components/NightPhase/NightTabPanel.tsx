@@ -76,6 +76,7 @@ export function NightTabPanel({
           playerName: player.name,
           seat: displaySeat,
           characterId: playerState.characterId,
+          apparentCharacterId: playerState.apparentCharacterId,
           alive: playerState.alive,
           actualAlignment: playerState.actualAlignment,
           tokens: playerState.tokens,
